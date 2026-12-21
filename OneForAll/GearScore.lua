@@ -1,0 +1,236 @@
+local _, FLT = ...
+
+-- Gear Score (6.19.0-beta5, user 19.12.2026: "Koennen wir die Anzeige vom gear Score ins addon aufnehmen ... ueber qol einschaltbar ...
+-- im Charakter Fenster unten rechts. Inkl. dem durchschnittlichen Itemlevel. Ebenso im gear Planer ... im gear set Fenster ... in der
+-- Kachel der charactere"; "Die Formel von taco tip"): the number players know from the GearScore addons - item level, quality and slot
+-- of every item worn - and the average item level.
+-- The formula and its numbers (slot weights, the three level tables, 1.8618, the hunter and two-hand rules, the colour steps of 200)
+-- are those of TacoTip's GearScore module (MIT; kebabstorm / AcidBomb, based on GearScoreLite by Mirrikat45) - THIRD_PARTY_LICENSES.txt.
+-- The same number as there is the point: a score of our own could not be compared with other players'.
+-- Lean: one score per worn gear, kept until the gear changes; the labels are only redrawn while they are visible.
+local GS = {}
+FLT.GearScore = GS
+
+local SLOT = {
+  INVTYPE_RELIC = 0.3164, INVTYPE_TRINKET = 0.5625, INVTYPE_2HWEAPON = 2, INVTYPE_WEAPONMAINHAND = 1, INVTYPE_WEAPONOFFHAND = 1,
+  INVTYPE_RANGED = 0.3164, INVTYPE_THROWN = 0.3164, INVTYPE_RANGEDRIGHT = 0.3164, INVTYPE_SHIELD = 1, INVTYPE_WEAPON = 1,
+  INVTYPE_HOLDABLE = 1, INVTYPE_HEAD = 1, INVTYPE_NECK = 0.5625, INVTYPE_SHOULDER = 0.75, INVTYPE_CHEST = 1, INVTYPE_ROBE = 1,
+  INVTYPE_WAIST = 0.75, INVTYPE_LEGS = 1, INVTYPE_FEET = 0.75, INVTYPE_WRIST = 0.5625, INVTYPE_HAND = 0.75, INVTYPE_FINGER = 0.5625,
+  INVTYPE_CLOAK = 0.5625, INVTYPE_BODY = 0,
+}
+-- { A, B } per quality: score = (item level - A) / B
+local HIGH = { [4] = { 91.45, 0.65 }, [3] = { 81.375, 0.8125 }, [2] = { 73, 1 } }
+local LOW = { [4] = { 26, 1.2 }, [3] = { 0.75, 1.8 }, [2] = { 8, 2 }, [1] = { 0, 2.25 } }
+local EPIC_LOW = { [4] = { 0.25, 1.6275 } }
+local floor = math.floor
+
+local function secret(...) return FLT.IsSecret and FLT.IsSecret(...) or false end
+
+-- score, item level and equip place of one item (link, "item:..." or item ID); nil while the game does not know the item yet (it is
+-- asked for, so a later call has it)
+function GS.Item(item)
+  if type(item) == "number" then item = "item:" .. item end
+  if type(item) ~= "string" then return nil end
+  local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+  if not get then return nil end
+  local ok, name, _, q, lv, _, _, _, _, loc = pcall(get, item)
+  if not ok or secret(name, q, lv, loc) then return nil end
+  if not name then
+    local id = tonumber(item:match("item:(%d+)"))
+    if id and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+    return nil
+  end
+  local mod = SLOT[loc]
+  if not (mod and q and lv) then return 0, 0, loc end
+  local scale = 1
+  if q == 5 then scale, q = 1.3, 4
+  elseif q == 1 or q == 0 then scale, q = 0.005, 2
+  elseif q == 7 then q, lv = 3, 187.05 end
+  local t
+  if lv < 100 and q == 4 then t = EPIC_LOW
+  elseif (lv < 168 and q == 4) or (lv < 148 and q == 3) or (lv < 138 and q == 2) or lv <= 120 then t = LOW
+  else t = HIGH end
+  local f = (q >= 2 and q <= 4) and t[q]
+  if not f then return 0, 0, loc end
+  local score = floor(((lv - f[1]) / f[2]) * mod * 1.8618 * scale)
+  if lv == 187.05 then lv = 0 end
+  return score < 0 and 0 or score, lv, loc
+end
+
+-- item level and equip place of one item as the Gear Score counts it (for the tooltip line); nil = not known yet or no gear
+local NO_LEVEL = { [""] = true, INVTYPE_BAG = true, INVTYPE_QUIVER = true, INVTYPE_AMMO = true, INVTYPE_NON_EQUIP_IGNORE = true, INVTYPE_NON_EQUIP = true }
+function GS.ItemLevel(item)
+  if type(item) == "number" then item = "item:" .. item end
+  local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+  if type(item) ~= "string" or not get then return nil end
+  local ok, name, _, _, lv, _, _, _, _, loc = pcall(get, item)
+  if not ok or secret(name, lv, loc) or type(lv) ~= "number" or type(loc) ~= "string" or NO_LEVEL[loc] then return nil end
+  return lv, loc
+end
+
+-- Gear Score and average item level of a whole gear: get(slot) = the item in inventory slot 1-18 (link, "item:..." or ID; nil =
+-- empty), class = "HUNTER" ... Returns nil while an item is not known to the game yet; 0, 0 for no gear.
+-- Hunters: the ranged weapon counts 5.3224 times, the melee weapons 0.3164 times while a ranged weapon is worn. Two two-handers at
+-- once count half each. The shirt does not count.
+local ORDER = { 17, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18 }
+function GS.Of(get, class)
+  local hunter = class == "HUNTER"
+  local melee = (hunter and get(18)) and 0.3164 or 1
+  local mh, oh = get(16), get(17)
+  local halfMain, halfOff = 1, 1
+  if mh and oh then
+    local s1, _, l1 = GS.Item(mh)
+    local s2, _, l2 = GS.Item(oh)
+    if not (s1 and s2) then return nil end
+    if l1 == "INVTYPE_2HWEAPON" then halfMain = 0.5 end
+    if l2 == "INVTYPE_2HWEAPON" then halfOff = 0.5 end
+  end
+  local total, count, levels = 0, 0, 0
+  for _, slot in ipairs(ORDER) do
+    local item = get(slot)
+    if item then
+      local s, lv = GS.Item(item)
+      if not s then return nil end
+      if hunter then
+        if slot == 16 or slot == 17 then s = s * melee elseif slot == 18 then s = s * 5.3224 end
+      end
+      if slot == 16 then s = s * halfMain elseif slot == 17 then s = s * halfOff end
+      total, count, levels = total + s, count + 1, levels + lv
+    end
+  end
+  if count == 0 or total <= 0 then return 0, 0 end
+  return math.max(1, floor(total)), levels / count -- (the average is shown with one decimal, user 20.12.2026)
+end
+
+-- the colour of a total: a step every 200 points (grey, white, green, blue, purple, orange, red)
+local STEPS = { { 0.50, 0.50, 0.50 }, { 1, 1, 1 }, { 0.12, 0.81, 0.04 }, { 0.12, 0.40, 0.83 }, { 0.63, 0.20, 0.83 }, { 1, 0.63, 0 }, { 0.92, 0.10, 0.10 } }
+function GS.Color(score)
+  local c = STEPS[math.max(1, math.min(7, math.ceil((tonumber(score) or 0) / 200)))]
+  return c[1], c[2], c[3]
+end
+function GS.Hex(score)
+  local r, g, b = GS.Color(score)
+  return string.format("|cff%02x%02x%02x", floor(r * 255 + 0.5), floor(g * 255 + 0.5), floor(b * 255 + 0.5))
+end
+-- "GS 512" in its colour and "ilvl 40.0" (user 20.12.2026: "bitte auch so bezeichnen GS ilvl ... bei ilvl bitte immer mit einer
+-- dezimalstelle"), joined by sep (two lines in the character window, one elsewhere). The two short names are not translated.
+function GS.Ilvl(level) return string.format("ilvl %.1f", tonumber(level) or 0) end
+function GS.Line(score, level, sep)
+  return GS.Hex(score) .. "GS " .. score .. "|r" .. (sep or ("  " .. (FLT.DOT or "-") .. "  ")) .. GS.Ilvl(level)
+end
+
+function GS.On() return not (FLT.QoL and FLT.QoL.Get) or FLT.QoL.Get("gearScore") ~= false end
+
+-- the player's own: kept until the gear changes
+local mine
+function GS.Player()
+  if mine then return mine[1], mine[2] end
+  if not GetInventoryItemLink then return nil end
+  local _, class = UnitClass("player")
+  local hidden = false
+  local s, lv = GS.Of(function(slot)
+    local l = GetInventoryItemLink("player", slot)
+    if secret(l) then hidden = true; return nil end -- (a value the game hides: no number now, none kept)
+    return l
+  end, class)
+  if hidden then return nil end
+  if s then mine = { s, lv } end
+  return s, lv
+end
+-- a stored character (OneForAllDB.chars entry: gear = { [slot] = "item:..." }, class): kept per gear
+local byGear = setmetatable({}, { __mode = "k" })
+function GS.Char(d, class)
+  local gear = type(d) == "table" and d.gear
+  if type(gear) ~= "table" then return nil end
+  local sig = ""
+  for slot = 1, 18 do sig = sig .. (gear[slot] or "") .. ";" end
+  local hit = byGear[gear]
+  if hit and hit[3] == sig then return hit[1], hit[2] end
+  local s, lv = GS.Of(function(slot) return gear[slot] end, class or d.class)
+  if s then byGear[gear] = { s, lv, sig } end
+  return s, lv
+end
+
+-- a label of ours: fs.Refresh() writes what get() gives (score, level; nil = not known yet - asked again a second later, a few
+-- times). Labels are redrawn when the worn gear changes, only while visible.
+-- The text sits on a frame of its own above the parent's children: written straight onto the panel it lay UNDER the character model
+-- and its shade (20.12.2026: "sieht man es fast gar nicht").
+local labels = {}
+function GS.Label(parent, get, sep, font, strata)
+  local host = CreateFrame("Frame", nil, parent)
+  if host.SetAllPoints then host:SetAllPoints(parent) end
+  if strata and host.SetFrameStrata then host:SetFrameStrata(strata) end
+  if host.SetFrameLevel and parent.GetFrameLevel then host:SetFrameLevel((parent:GetFrameLevel() or 1) + 30) end
+  font = font or "GameFontHighlightSmall"
+  local fs = FLT.NewFS and FLT.NewFS(host, nil, "OVERLAY", font) or host:CreateFontString(nil, "OVERLAY", font)
+  fs:SetJustifyH("RIGHT")
+  local tries = 0
+  function fs.Refresh()
+    if not GS.On() then fs:SetText(""); return end
+    local s, lv = get()
+    if s == nil and tries < 5 and C_Timer and C_Timer.After then
+      tries = tries + 1
+      C_Timer.After(1, function() if fs.IsVisible and fs:IsVisible() then fs.Refresh() end end)
+    elseif s then tries = 0 end
+    fs:SetText((s and s > 0) and GS.Line(s, lv, sep) or "")
+  end
+  labels[#labels + 1] = fs
+  return fs
+end
+
+-- the character window (C): two lines right of the weapon slots, below the right column of slots (the user's red frame, 20.12.2026).
+-- Hung on the WINDOW with fixed offsets (measured in his screenshot: the weapon slots end 230 from the left, the free field is 7-41
+-- above the bottom), on a layer above the window's own frames. beta5 hung it on the model, beta6 on the last weapon slot - both times
+-- nothing showed and no error came: this client seems to drop anchors to those frames. /ofa gs tells what the label does.
+local charFS
+local function charLabel()
+  if charFS or type(PaperDollFrame) ~= "table" or not PaperDollFrame.HookScript then return end
+  charFS = GS.Label(PaperDollFrame, GS.Player, "\n", "GameFontHighlight", "HIGH")
+  -- right-aligned in the corner below the right column of slots (beta7 began at 246 and lay over the third weapon slot; user
+  -- 20.12.2026 10:23: "etwas weiter nach rechts, damit sie rechts unten in der ecke sind" - the column ends 382 from the left)
+  charFS:SetPoint("RIGHT", PaperDollFrame, "BOTTOMLEFT", 382, 28)
+  PaperDollFrame:HookScript("OnShow", function() if FLT.SafeCall then FLT.SafeCall("GearScore", charFS.Refresh) else charFS.Refresh() end end)
+  if PaperDollFrame.IsVisible and PaperDollFrame:IsVisible() then charFS.Refresh() end
+end
+-- /ofa gs: what the label in the character window does (to find out why it does not show)
+function GS.Debug()
+  local function out(...) print("|cffffd100OneForAll GS|r", ...) end
+  local function try(o, m, ...) if type(o) ~= "table" or type(o[m]) ~= "function" then return "-" end local ok, a, b, c, d, e = pcall(o[m], o, ...); if not ok then return "ERR" end return tostring(a), b, c, d, e end
+  out("on", tostring(GS.On()), "player", tostring((GS.Player())), "window", type(PaperDollFrame), "shown", try(PaperDollFrame, "IsVisible"))
+  out("window size", try(PaperDollFrame, "GetWidth"), try(PaperDollFrame, "GetHeight"), "left/bottom", try(PaperDollFrame, "GetLeft"), try(PaperDollFrame, "GetBottom"),
+    "strata", try(PaperDollFrame, "GetFrameStrata"), "level", try(PaperDollFrame, "GetFrameLevel"))
+  if not charFS then charLabel() end
+  if not charFS then out("label: not made"); return end
+  charFS.Refresh()
+  local host = charFS.GetParent and charFS:GetParent()
+  out("label text", (tostring(try(charFS, "GetText")):gsub("|", "||"):gsub("\n", " / ")), "visible", try(charFS, "IsVisible"), "shown", try(charFS, "IsShown"), "alpha", try(charFS, "GetAlpha"))
+  out("label points", try(charFS, "GetNumPoints"), "left/bottom", try(charFS, "GetLeft"), try(charFS, "GetBottom"), "width", try(charFS, "GetStringWidth"))
+  out("host visible", try(host, "IsVisible"), "strata", try(host, "GetFrameStrata"), "level", try(host, "GetFrameLevel"), "scale", try(host, "GetEffectiveScale"))
+  for _, n in ipairs({ "CharacterFrame", "PaperDollItemsFrame", "CharacterModelScene", "CharacterModelFrame", "CharacterRangedSlot", "CharacterSecondaryHandSlot", "CharacterMainHandSlot", "CharacterStatsPaneScrollBox" }) do
+    local f = _G[n]
+    if type(f) == "table" then out(n, "visible", try(f, "IsVisible"), "left/right/bottom", try(f, "GetLeft"), try(f, "GetRight"), try(f, "GetBottom"), "level", try(f, "GetFrameLevel")) else out(n, "missing") end
+  end
+end
+GS._charLabel = function() return charFS end -- tests
+
+local pending
+local function changed()
+  pending = nil
+  mine = nil
+  local function run()
+    charLabel()
+    for _, fs in ipairs(labels) do if fs.IsVisible and fs:IsVisible() then fs.Refresh() end end
+  end
+  if FLT.SafeCall then FLT.SafeCall("GearScore", run) else run() end -- (an error lands in /ofa errors)
+end
+local ev = CreateFrame("Frame")
+ev:RegisterEvent("PLAYER_ENTERING_WORLD"); ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+ev:SetScript("OnEvent", function() -- (a gear swap fires once per slot: one pass a moment later)
+  if pending then return end
+  if C_Timer and C_Timer.After then pending = true; C_Timer.After(0.3, changed) else changed() end
+end)
+GS._changed = changed -- tests
+-- (the character window may be made only when it is first opened)
+if type(ToggleCharacter) == "function" and hooksecurefunc then
+  hooksecurefunc("ToggleCharacter", function() if not charFS then charLabel() end end)
+end
