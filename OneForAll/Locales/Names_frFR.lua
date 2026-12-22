@@ -1,5 +1,5 @@
 local _, FLT = ...
--- QuestieDB 05524ae (2026-12-19) (tools/locale/names.lua) - generated, do not edit by hand.
+-- QuestieDB 5a68449 (2026-12-22) (tools/locale/names.lua) - generated, do not edit by hand.
 -- Names of quests, NPCs, objects and items (and quest objective sentences) in frFR, English -> frFR,
 -- only those our data files use. Source: QuestieDB Forever l10n (GPL-3, see THIRD_PARTY_LICENSES.txt).
 -- Made into a table only when this language is chosen and the game client speaks it (Locales/Locale.lua FLT.Name).
@@ -1970,7 +1970,6 @@ FLT.NAME_LOCALES.frFR = function() return {
 ["Crafted Solid Shot"]="Balle dure fabriquée",
 ["Craftsman Wilhelm"]="Artisan Wilhelm",
 ["Craftsman's Monocle"]="Monocle d'artisan",
-["Craftsman's Writ: Potion of Demonslaying"]="Commission d’artisan : potion de tueur de démons",
 ["Crag Boar"]="Sanglier des rochers",
 ["Crag Boar Rib"]="Côtes de sanglier des rochers",
 ["Crag Coyote"]="Coyote des rochers",
@@ -2264,7 +2263,6 @@ FLT.NAME_LOCALES.frFR = function() return {
 ["Deadly Poison II"]="Poison mortel II",
 ["Deadly Poison III"]="Poison mortel III",
 ["Deadly Poison IV"]="Poison mortel IV",
-["Deadly Poison V"]="Poison mortel V",
 ["Deadly Scope"]="Lunette mortelle",
 ["Deadmire"]="Mortebourbe",
 ["Deadwalker Mantle"]="Mantelet du marchemort",
@@ -5203,7 +5201,6 @@ FLT.NAME_LOCALES.frFR = function() return {
 ["Kolkar Packhound"]="Chien de meute kolkar",
 ["Kolkar Scout"]="Eclaireur kolkar",
 ["Kolkar Windchaser"]="Chasse-vent kolkar",
-["Korrak the Bloodrager"]="Korrak le Ragesang",
 ["Krastinov's Bag of Horrors"]="Sac des horreurs de Krastinov",
 ["Kraul Bat"]="Chauve-souris du kraal",
 ["Krazek's Cookery"]="La cuisine de Krazeck",
@@ -10061,7 +10058,6 @@ FLT.NAME_LOCALES.frFR = function() return {
 ["The Last Element"]="Le dernier élément",
 ["The Left Piece of Lord Valthalak's Amulet"]="Le morceau gauche de l'amulette du seigneur Valthalak",
 ["The Legashi Threat"]="La menace legashi",
-["The Legend of Korrak"]="La légende de Korrak",
 ["The Legend of Stalvan"]="La légende de Stalvan",
 ["The Lessons of Ta'zo"]="Les Leçons de Ta’zo",
 ["The Lich's Identity"]="Le Nom de la Liche",

@@ -5,7 +5,8 @@ local ZN = FLT.ZoneName or function(z) return z end
 local LN = FLT.LNum or function(t) return t end
 local function _rewardTexts() return N"Neck - +%s Stamina, +%s Spirit", N"Neck - +%s Agility, +%s Stamina", N"Ring - +%s Agility, +%s Stamina",
   N"Ring - +%s Intellect, up to +%s spell power", N"Bow - +%s Agility, +%s Stamina", N"Shield - +%s Spirit, healing",
-  N"Off-hand - +%s Stamina, fire damage" end -- ExtraData.lua BOOK_REWARD_TIERS, shown with FLT.LNum
+  N"Off-hand - +%s Stamina, fire damage", N"Shield - +%s Stamina, +%s Defense", N"Neck - +%s Stamina, +%s Intellect, up to +%s spell power",
+  N"Neck - +%s Strength, +%s Agility, +%s Stamina" end -- ExtraData.lua BOOK_REWARD_TIERS, shown with FLT.LNum
 local function setName(id) -- "Set 1 - Level 20" (Data.lua FLT.SETS), translated
   local n = FLT.SETS[id] or id
   local a, b = tostring(n):match("^Set (%d+) %- Level (%d+)$")
@@ -72,7 +73,7 @@ local function showBookRewardsPopup(frame)
   if not bookRewardsPopup then
     local p = CreateFrame("Frame", "OneForAllLibraryInfoPopup", frame)
     bookRewardsPopup = p
-    p:SetSize(640, 580) -- 6.2.7-beta14: +80 for the librarian rows
+    p:SetSize(640, 650) -- 6.2.7-beta14: +80 for the librarian rows; 6.20.0-beta8: +70 for the fourth reward tier
     p:SetPoint("CENTER", frame, "CENTER", 0, 8)
     p:SetFrameStrata("DIALOG")
     p:SetFrameLevel((frame:GetFrameLevel() or 1) + 30)
@@ -149,7 +150,7 @@ local function showBookRewardsPopup(frame)
       y=y-52
     end
     local note=FLT.NewFS(p, nil,"OVERLAY","GameFontDisableSmall"); note:SetPoint("TOPLEFT",24,y-2); note:SetPoint("RIGHT",-24,0); note:SetJustifyH("LEFT")
-    note:SetText(L["The book count for the third tier is not confirmed yet. Rewards may change. Ctrl-click an item to try it on."])
+    note:SetText(L["Rewards may change. Ctrl-click an item to try it on."])
 
     local okay=UI.GoldButton(p,L["Okay"],120,26,nil,13); okay:SetPoint("BOTTOM",0,18); okay:SetScript("OnClick",function() p:Hide() end)
     local close=UI.CloseButton(p); close:SetPoint("TOPRIGHT",-10,-10)

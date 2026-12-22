@@ -1730,13 +1730,13 @@ local function createDungeonPanel(parent)
             host.items[#host.items+1]={text=nm,icon=ic,rec=rec,r=0.55,g=0.78,b=1.00}
             local sl=FLT.NewFS(row, nil,"OVERLAY","GameFontDisableSmall"); sl:SetPoint("TOPLEFT",50,-19); sl:SetWidth(380); sl:SetJustifyH("LEFT")
             sl:SetText(L[e.prof]..((r.req or r.y) and ("  |  "..string.format(L["skill %s"],r.req or r.y)) or "").."  |  "..(r.n or ""))
-            -- yellow = you, green = guild, blue = other OneForAll users online
+            -- yellow = you, green = guild, orange = your other characters (6.20.0-beta13; the column of the other OneForAll users, off since 6.1.4)
             if FLT.RecipeKnowState then
-              local k,gu,ot=FLT.RecipeKnowState(e.prof,r)
+              local k,gu,_,al=FLT.RecipeKnowState(e.prof,r)
               local cx=-10
               local K=UI.KNOW_COLORS
               local M=UI.KNOW_MARKS
-              for _,c in ipairs({{ot,K.other,M.other},{gu,K.guild,M.guild},{k,K.me,M.me}}) do
+              for _,c in ipairs({{gu,K.guild,M.guild},{al,K.alt,M.alt},{k,K.me,M.me}}) do
                 if c[1] then
                   local t=UI.Mark(row,14,c[3],unpack(c[2])); t:SetPoint("RIGHT",cx,0)
                 end

@@ -108,7 +108,7 @@ local function clientName(b)
       local ok, data = pcall(TI.GetHyperlink, "unit:Creature-0-0-0-0-" .. npc .. "-0000000000")
       local line = ok and type(data) == "table" and type(data.lines) == "table" and data.lines[1]
       -- the secret check FIRST: inside an instance the line's text is a secret string, and comparing it (t ~= "") raised an
-      -- error on every boss without a learned name (6.19.1, user 20.12.2026, Sunken Temple) - then our own name is used
+      -- error on every boss without a learned name (6.20.0-beta1, user 20.12.2026, Sunken Temple) - then our own name is used
       local t = type(line) == "table" and line.leftText
       if type(t) == "string" and not (issecretvalue and issecretvalue(t)) and t ~= "" then cacheName[npc] = t end
     end

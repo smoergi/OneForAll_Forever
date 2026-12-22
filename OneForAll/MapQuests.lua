@@ -241,7 +241,7 @@ end
 
 local function title(q)
   local t = C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(q.id or q)
-  if type(t) == "string" and t ~= "" and not (FLT.IsSecret and FLT.IsSecret(t)) then return t end
+  if type(t) == "string" and not (FLT.IsSecret and FLT.IsSecret(t)) and t ~= "" then return t end
   return q.name and FLT.Name and FLT.Name(q.name) or q.name or "?"
 end
 

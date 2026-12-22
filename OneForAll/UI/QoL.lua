@@ -16,7 +16,9 @@ local openDropDown -- below
 -- Kept for all versions of a minor line (5.7.0 ... 5.7.x); emptied when the next minor line
 -- (5.8.0) starts (TODO.md "Neu-Markierungen").
 local NEW_TAGS = { -- option key = version; since 6.3.0 (user 27.11.2026) a mark lives for one version (and its hotfixes) only
-  gearScore = "6.19.0", tipItemLevel = "6.19.0",
+  tipGearScore = "6.20.0", -- Gear Score of players in their tooltip (beta2)
+  tipSpec = "6.20.0", -- spec of players in their tooltip (beta4)
+  bagsFirst = "6.20.0", -- Bags full helper: "Destroy first" list (beta12)
 }
 -- placed left of the checkbox (or of the label when there is none), user 16.10.
 local function newTag(parent, anchor, key, dx)
@@ -669,22 +671,31 @@ local function createQoLPanel(parent)
     b:SetScript("OnClick", function(self) showNeverList(self, show) end)
     refreshers[#refreshers + 1] = show
   end
-  do -- 6.2.17-beta2 (Discord .vgd 24.11., user 24.11.): loot that never opens the helper, filled by hand
-    local r = row(g, N"Never opens for", N"Loot on this list never opens the helper.", N"Pick up an item in your bags and drop it on \"Add item\" - for example a Soul Shard: then the shards from Drain Soul never open the helper either.", 24)
+  local function itemListRow(label, desc, tip, add, src) -- a list the player fills by hand: drop an item on "Add item"
+    local r = row(g, label, desc, tip, 24)
     local b = dropButton(r, 110)
-    local function show() local n = #Q.GetIgnoreItems(); b:SetLabel(n == 1 and L["1 item"] or string.format(L["%d items"], n)) end
-    local IGN = { get = Q.GetIgnoreItems, remove = Q.RemoveIgnore, clear = Q.ClearIgnore, title = N"Never opens for",
-      empty = N"Nothing on the list. Pick up an item in your bags and drop it on \"Add item\".",
-      removeTip = N"This loot opens the bags full helper again.", confirm = N"Remove all items from the\n\"never opens for\" list?" }
-    b:SetScript("OnClick", function(self) showNeverList(self, show, IGN) end)
+    local function show() local n = #src.get(); b:SetLabel(n == 1 and L["1 item"] or string.format(L["%d items"], n)) end
+    b:SetScript("OnClick", function(self) showNeverList(self, show, src) end)
     local function take()
       local t, id; if GetCursorInfo then t, id = GetCursorInfo() end -- (not "and": that keeps only the first value)
-      if t == "item" and id then Q.AddIgnore(id); if ClearCursor then ClearCursor() end; show() end
+      if t == "item" and id then add(id); if ClearCursor then ClearCursor() end; show() end
     end
-    local add = button(r, N"Add item", 90, N"Pick up an item in your bags and drop it here.", take)
-    add:SetScript("OnReceiveDrag", take)
+    local addB = button(r, N"Add item", 90, N"Pick up an item in your bags and drop it here.", take)
+    addB:SetScript("OnReceiveDrag", take)
     refreshers[#refreshers + 1] = show
+    return r
   end
+  -- 6.20.0-beta12 (Discord tolkienphile 23.11.2026): what goes first
+  local fr = itemListRow(N"Destroy first", N"Items the helper suggests before anything else.", N"Pick up an item in your bags and drop it on \"Add item\" - for example a Soul Shard. Also works for recipes, items without a sell price and items better than white, on all your characters. Quest items, library books, profession tools, set pieces and epic items are still never suggested.", Q.AddFirst,
+    { get = Q.GetFirstItems, remove = Q.RemoveFirst, clear = Q.ClearFirst, title = N"Destroy first",
+      empty = N"Nothing on the list. Pick up an item in your bags and drop it on \"Add item\".",
+      removeTip = N"The helper no longer suggests this item first.", confirm = N"Remove all items from the\n\"destroy first\" list?" })
+  newTag(fr, fr.label, "bagsFirst")
+  -- 6.2.17-beta2 (Discord .vgd 24.11., user 24.11.): loot that never opens the helper
+  itemListRow(N"Never opens for", N"Loot on this list never opens the helper.", N"Pick up an item in your bags and drop it on \"Add item\" - for example a Soul Shard: then the shards from Drain Soul never open the helper either.", Q.AddIgnore,
+    { get = Q.GetIgnoreItems, remove = Q.RemoveIgnore, clear = Q.ClearIgnore, title = N"Never opens for",
+      empty = N"Nothing on the list. Pick up an item in your bags and drop it on \"Add item\".",
+      removeTip = N"This loot opens the bags full helper again.", confirm = N"Remove all items from the\n\"never opens for\" list?" })
   do -- 6.5.0 (Discord dopeone, 12 votes): leftover quest items in the bags
     local r = row(g, N"Leftover quest items", N"Quest items in your bags whose quests are all done.", N"Items that mobs drop for a quest (quest data of QuestieDB): when every such quest is done and none is in your quest log, they are listed here, and their tooltip says so. The X deletes all of that item from your bags (asked first). Items that start a quest are never listed.", 24)
     local QI = { title = N"Leftover quest items", empty = N"No leftover quest items in your bags.",
@@ -948,6 +959,10 @@ local function createQoLPanel(parent)
     { N"Don't fade", N"The tooltip at the mouse disappears at once when you move the mouse away, instead of fading out.", nil, "tipMouseNoFade" }, 24)
   g = group(c, N"Units")
   check(g, N"Target of players", N"Shows who a player or NPC under your mouse is targeting.", N"\"You\" when it is you.", "unitTarget")
+  -- 6.20.0-beta2 (user 20.12.2026: "Gearscore im tooltip bei Spielern"): on by default since beta3 (user: "an")
+  check(g, N"Gear Score of players", N"Shows the Gear Score and average item level of the player under your mouse, e.g. \"Gear Score: 502 - iLvl 43\".", N"The game only tells another player's gear when it is asked for, so the line appears a moment after you point at the player. Works within inspect range and out of combat; a player you looked at in the last ten minutes shows at once.", "tipGearScore")
+  -- 6.20.0-beta4 (user 20.12.2026: "auch optional mit schalter der spec"): on (user 22.12.2026)
+  check(g, N"Spec of players", N"Shows the talent spec of the player under your mouse, e.g. \"Balance (37/0/13)\".", N"Uses the same request as the Gear Score: the line appears a moment after you point at the player, within inspect range and out of combat.", "tipSpec")
   check(g, N"Quests on NPCs", N"Quests you can take (!) or turn in (?) at the NPC under your mouse.", N"The same quests as the quest icons on the world map: for your level, side, race and class, pre-quests done. Off while Questie is loaded (it shows its own).", "npcQuestTip")
 
   -- SOCIAL

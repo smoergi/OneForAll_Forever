@@ -1,5 +1,5 @@
 local _, FLT = ...
--- QuestieDB 05524ae (2026-12-19) (tools/locale/names.lua) - generated, do not edit by hand.
+-- QuestieDB 5a68449 (2026-12-22) (tools/locale/names.lua) - generated, do not edit by hand.
 -- Names of quests, NPCs, objects and items (and quest objective sentences) in ptBR, English -> ptBR,
 -- only those our data files use. Source: QuestieDB Forever l10n (GPL-3, see THIRD_PARTY_LICENSES.txt).
 -- Made into a table only when this language is chosen and the game client speaks it (Locales/Locale.lua FLT.Name).
@@ -2078,7 +2078,6 @@ FLT.NAME_LOCALES.ptBR = function() return {
 ["Crafted Solid Shot"]="Chumbo Maciço Manufaturado",
 ["Craftsman Wilhelm"]="Artesão Wilhelm",
 ["Craftsman's Monocle"]="Monóculo do Artífice",
-["Craftsman's Writ: Potion of Demonslaying"]="Escritura do Artífice: Poção de Demonicídio",
 ["Crag Boar"]="Rochetusco",
 ["Crag Boar Rib"]="Costeleta de Rochetusco",
 ["Crag Coyote"]="Coiote do Rochedo",
@@ -2397,7 +2396,6 @@ FLT.NAME_LOCALES.ptBR = function() return {
 ["Deadly Poison II"]="Veneno Mortal II",
 ["Deadly Poison III"]="Veneno Mortal III",
 ["Deadly Poison IV"]="Veneno Mortal IV",
-["Deadly Poison V"]="Veneno Mortal V",
 ["Deadly Scope"]="Mira Letal",
 ["Deadmire"]="Mortocharco",
 ["Deadwalker Mantle"]="Manto do Necrâmbulo",
@@ -5586,7 +5584,6 @@ FLT.NAME_LOCALES.ptBR = function() return {
 ["Kolkar Scout"]="Batedor Kolkar",
 ["Kolkar Windchaser"]="Ventilhã Kolkar",
 ["Komin Winterhoof"]="Komin Casco Invernal",
-["Korrak the Bloodrager"]="Korrak, o Sanguinário",
 ["Kosco Copperpinch"]="Lídeu Pechisbeque",
 ["Krakle"]="Gualter",
 ["Krang Stonehoof"]="Krang Casco de Pedra",
@@ -10645,7 +10642,6 @@ FLT.NAME_LOCALES.ptBR = function() return {
 ["The Last Element"]="O último elemento",
 ["The Left Piece of Lord Valthalak's Amulet"]="A parte esquerda do amuleto do Lorde Valthalak",
 ["The Legashi Threat"]="A ameaça Legashi",
-["The Legend of Korrak"]="A Lenda de Korrak",
 ["The Legend of Stalvan"]="A lenda de Galvão",
 ["The Lessons of Ta'zo"]="As Lições de Ta'zo",
 ["The Lich's Identity"]="A identidade do lich",

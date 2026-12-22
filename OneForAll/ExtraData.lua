@@ -27,7 +27,8 @@ FLT.FAVOR_GUIDE = {
 }
 
 -- Library Book reward quests (Wowhead Forever, 2 October 2026).
--- Each tier is a separate quest at the librarian; the third tier is at 25 books (since 6.2.6-beta40, Discord Kharo / Wowhead).
+-- Each tier is a separate quest at the librarian; the third tier is at 25 books (since 6.2.6-beta40, Discord Kharo / Wowhead;
+-- QuestieDB 05524ae says 25 too), the fourth at 35.
 FLT.BOOK_REWARD_TIERS = {
   {books="10 books", quest="Friend of the Library", questID=78150, req=1,
    items={{277203,"Scholarly Pendant",2,"Neck - +3 Stamina, +2 Spirit"},{277204,"Erudite's Amulet",2,"Neck - +2 Agility, +3 Stamina"}}},
@@ -35,6 +36,11 @@ FLT.BOOK_REWARD_TIERS = {
    items={{281634,"Field Researcher's Loop",3,"Ring - +7 Agility, +7 Stamina"},{281635,"Philanthropist's Ring",3,"Ring - +5 Intellect, up to +9 spell power"}}},
   {books="25 books", quest="Greater Friend of the Library", questID=82208, req=35, -- 25 books (Discord Kharo 11.11., Wowhead), level 35 (QuestieDB)
    items={{277254,"Truthseeker's Bow",3,"Bow - +7 Agility, +3 Stamina"},{277258,"Crest of Elucidation",3,"Shield - +12 Spirit, healing"},{277260,"Researcher's Night Light",3,"Off-hand - +12 Stamina, fire damage"}}},
+  -- 6.20.0-beta8 (Discord dook3058 21.12.2026): the fourth tier, quest 84394 after 82208 - 35 books and level 50 (QuestieDB), its
+  -- three rewards from the Wowhead Forever quest page / item tooltips. QuestieDB names other NPCs than the librarians as its giver
+  -- (Jennea Cannon / Oran Snakewrithe): not seen in game yet, so the window names no NPC for a tier.
+  {books="35 books", quest="Greater Friend of the Library", questID=84394, req=50,
+   items={{281637,"Antique Bulwark",3,"Shield - +13 Stamina, +8 Defense"},{281636,"Museum Keeper's Chain",3,"Neck - +10 Stamina, +10 Intellect, up to +11 spell power"},{277202,"Artifact Seeker's Pendant",3,"Neck - +9 Strength, +8 Agility, +14 Stamina"}}},
 }
 
 FLT.CRATE_STEPS = {
@@ -74,7 +80,7 @@ FLT.CRAFTED_RESULT_INFO = {
   ["Potion of Venomous Blood"] = {level=30, effect="Use: Gain 10 charges of Venomous Blood for 20 sec. When you take bleed damage, a charge jumps to an enemy within 8 yd and deals 325 Nature damage when it expires. 2 min cooldown.", reagents="3 Gromsblood, 2 Plaguebloom, 1 Crystal Vial"},
   ["Elixir of the Owl"] = {level=55, effect="Drink to increase Intellect by 25 and chance to critically hit by 2% for 30 min.", reagents="4 Dreamfoil, 2 Mountain Silversage, 1 Imbued Vial"},
   ["Major Mender's Potion"] = {level=55, effect="Use: Increases healing by 75 for 30 sec. Shares the potion cooldown.", reagents="3 Dreamfoil, 1 Sungrass, 1 Imbued Vial"},
-  ["Potion of Elemental Siphoning"] = {level=40, effect="Use: Increases spell damage by 265 against elementals for 2 min. 2 min cooldown.", reagents="2 Firebloom, 2 Wintersbite, 1 Crystal Vial"},
+  ["Potion of Elemental Purging"] = {level=40, effect="Use: Increases spell damage by 265 against elementals for 2 min. 2 min cooldown.", reagents="2 Firebloom, 2 Wintersbite, 1 Crystal Vial"},
   ["Elixir of Nature Power"] = {level=55, effect="Drink to increase Nature spell damage by 40 for 30 min.", reagents="4 Golden Sansam, 2 Sungrass, 1 Crystal Vial"},
   ["Elixir of Wicked Regeneration"] = {level=55, effect="Drink to restore 9 health and 10 mana every 5 sec for 30 min.", reagents="3 Golden Sansam, 2 Dreamfoil, 1 Crystal Vial"},
   ["Major Spellblasting Potion"] = {level=55, effect="Use: Increases spell damage by 40 for 30 sec. Shares the potion cooldown.", reagents="2 Dreamfoil, 1 Mountain Silversage, 1 Imbued Vial"},
@@ -112,13 +118,13 @@ local alchemy = {
   {"Elixir of Greater Spirit",165,120},{"Greater Mageblood Elixir",175,120},{"Disorienting Smog Potion",180,120},{"Greater Cleric's Elixir",195,120},
   {"Elixir of Greater Fortitude",200,120},{"Dragonfire Potion",245,120},{"Elixir of the Phalanx",250,180},{"Caustic Smog Potion",265,180},
   {"Elixir of Cunning",275,180},{"Elixir of Ferocity",275,180},{"Elixir of Sages",275,180},{"Elixir of the Whale",275,180},
-  {"Potion of Venomous Blood",275,180},{"Elixir of the Owl",280,180},{"Major Mender's Potion",280,180},{"Potion of Elemental Siphoning",280,180},
+  {"Potion of Venomous Blood",275,180},{"Elixir of the Owl",280,180},{"Major Mender's Potion",280,180},{"Potion of Elemental Purging",280,180},
   {"Elixir of Nature Power",285,180},{"Elixir of Wicked Regeneration",285,180},{"Major Spellblasting Potion",285,180},{"Major Frenzy Potion",290,240},
   {"Elixir of the Grizzly",300,240},
 }
 for _,r in ipairs(alchemy) do add("Alchemy",r[1],r[2],r[3]) end
 
--- Blacksmithing (60)
+-- Blacksmithing (64)
 local bsEarlyPrefixes={"Acolyte's","Crusader's","Guard's","Protector's","Veteran's"}
 local bsEarlyPieces={{"Chain Belt",45},{"Gloves",80},{"Boots",85},{"Silvered Chain Helm",95},{"Silvered Chain Shirt",110},{"Silvered Chain Leggings",125}}
 for _,p in ipairs(bsEarlyPrefixes) do for _,piece in ipairs(bsEarlyPieces) do add("Blacksmithing",p.." "..piece[1],piece[2],30) end end
@@ -128,17 +134,20 @@ for _,p in ipairs(bsLatePrefixes) do add("Blacksmithing",p.." Pauldrons",210,60)
 for _,p in ipairs(bsLatePrefixes) do add("Blacksmithing",p.." Wristguards",225,90) end
 for _,p in ipairs(bsLatePrefixes) do add("Blacksmithing",p.." Sabatons",240,90) end
 for _,p in ipairs({"Justicar's","Officer's","Sentinel's","Warder's"}) do add("Blacksmithing",p.." Waistguard",250,90) end
+-- (6.20.0-beta14: at the same vendors, price not known yet)
+add("Blacksmithing","Prefect's Waistguard",270,"?"); add("Blacksmithing","Cracked Blacksmith Hammer",110,"?")
+add("Blacksmithing","Mithril Blacksmith Hammer",195,"?"); add("Blacksmithing","Arcanite Blacksmith Hammer",270,"?")
 add("Blacksmithing","Thorium Cestus",250,90); add("Blacksmithing","Thorium Greatmace",250,90)
 for _,n in ipairs({"Enriched Thorium Breastplate","Enriched Thorium Helm","Enriched Thorium Leggings","Legionite Glaive"}) do add("Blacksmithing",n,300,120) end
 
--- Enchanting (39)
+-- Enchanting (40); cost "?" = sold for Favor, the price not known yet (the recipe's vendors are the Favor vendors, 6.20.0-beta14)
 local enchanting={
   {"Mystic Mushroom",130,45},{"Polished Driftwood Icon",130,45},{"Tenets of the Silver Hand",130,45},{"Enchant Weapon - Insight",140,45},
   {"Enchant Weapon - Recovery",140,45},{"Enchant Weapon - Revelation",140,45},{"Glimmering Staff",140,45},{"Orb of Mystic Insight",140,45},
   {"Orb of Souls",140,45},{"Soulstaff",140,45},{"Enchant Necklace - Agility",210,120},{"Enchant Necklace - Deflection",210,120},
   {"Enchant Necklace - Healing Power",210,120},{"Enchant Necklace - Spell Power",210,120},{"Enchant Necklace - Strength",210,120},{"Libram of Invocation",210,120},
   {"Talons of Wrath",210,120},{"Totem of Ancestral Protection",210,120},{"Dreamstaff",220,120},{"Enchant Chest - Absorption",220,120},
-  {"Radiant Staff",220,120},{"Truesilver Conduit",220,120},{"Twisting Essence Jar",220,120},{"Brilliant Wand",275,180},
+  {"Radiant Staff",220,120},{"Truesilver Conduit",220,120},{"Twisting Essence Jar",220,120},{"Brilliant Wand",275,180},{"Enchant Boots - Speed",280,"?"},
   {"Enchant 2H Weapon - Mighty Healing Power",300,240},{"Enchant 2H Weapon - Mighty Spell Power",300,240},{"Enchant 2H Weapon - Spellblasting",300,240},
   {"Enchant Bracer - Greater Spellpower",300,240},{"Enchant Bracer - Superior Deflection",300,240},{"Enchant Bracer - Superior Intellect",300,240},
   {"Enchant Cloak - Agility",300,240},{"Enchant Gloves - Arcane Power",300,240},{"Enchant Gloves - Holy Power",300,240},{"Enchant Gloves - Natural Power",300,240},

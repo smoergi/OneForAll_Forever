@@ -265,7 +265,7 @@ do
     if UnitLevel then local lv = UnitLevel(unit); if not (FLT.IsSecret and FLT.IsSecret(lv)) then remember(id, "level", lv) end end
     if UnitCreatureType then
       local ok, ctype = pcall(UnitCreatureType, unit)
-      if ok and type(ctype) == "string" and ctype ~= "" and not (issecretvalue and issecretvalue(ctype)) then remember(id, "ctype", ctype) end
+      if ok and type(ctype) == "string" and not (issecretvalue and issecretvalue(ctype)) and ctype ~= "" then remember(id, "ctype", ctype) end
     end
     if learned(id, "displayID") then return end
     probe = probe or CreateFrame("PlayerModel", nil, UIParent)

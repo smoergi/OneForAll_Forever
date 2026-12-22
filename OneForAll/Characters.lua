@@ -232,10 +232,10 @@ function C.RestedNow(d, mine, now)
   return math.min(r, d.xpMax * 1.5)
 end
 
--- forget a character everywhere (the list, gold, cooldowns, crafting bags); he comes back when he logs in again
+-- forget a character everywhere (the list, gold, cooldowns, crafting bags, recipes); he comes back when he logs in again
 function C.Forget(key)
   if type(OneForAllDB) ~= "table" or not key or (FLT.IsMyChar and FLT.IsMyChar(key)) then return end
-  for _, t in ipairs({ "chars", "infoGold", "profCD", "craftInv" }) do
+  for _, t in ipairs({ "chars", "infoGold", "profCD", "craftInv", "altRecipes" }) do
     if type(OneForAllDB[t]) == "table" then OneForAllDB[t][key] = nil end
   end
 end

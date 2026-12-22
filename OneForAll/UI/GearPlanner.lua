@@ -2153,10 +2153,10 @@ function UI.CreateGearPlanner(parent)
   function PW.enchWhere(o)
     if o.p then
       local where = L[o.p] .. (o.req and (" " .. o.req) or "")
-      local known, guild, other
-      if FLT.RecipeKnowState and o.s then known, guild, other = FLT.RecipeKnowState(o.p, { s = o.s }) end
+      local known, guild, alt, _
+      if FLT.RecipeKnowState and o.s then known, guild, _, alt = FLT.RecipeKnowState(o.p, { s = o.s }) end
       if known then where = where .. "  |cff40ff40" .. L["(you know it)"] .. "|r"
-      elseif other then where = where .. "  |cff8fd0ff" .. L["(an alt knows it)"] .. "|r"
+      elseif alt then where = where .. "  |cff8fd0ff" .. L["(an alt knows it)"] .. "|r"
       elseif guild then where = where .. "  |cffffd35a" .. L["(your guild)"] .. "|r" end
       return where
     end

@@ -6,7 +6,7 @@ local L = FLT.L or setmetatable({}, { __index = function(_, k) return k end }) -
 -- Gear marks (5.6.5, user 18.10.): small signs from the Gear Planner on the game's own frames.
 -- - Loot roll window (Need / Greed): a gold star on the item when it is on the wishlist, a green arrow up when it
 --   is an upgrade (no % - the tooltip has it; one star / arrow only, so the window does not look crowded).
--- - Bags: a green arrow up on items that are an upgrade you can wear now (the game's bags, Baganator and Bagnon).
+-- - Bags: a green arrow up on items that are an upgrade you can wear now (the game's bags, Baganator, Bagnon and EllesmereUI Bags).
 -- - Quest rewards: a green arrow on upgrades among the rewards / choices (5.6.6); a gold coin on the choice with the
 --   best sell price (6.0.3, switch questSellCoin).
 -- Both follow the Quality of Life switch "Gear Value" (on by default, user 16.10.).
@@ -251,6 +251,53 @@ local function hookBagnon()
   hooksecurefunc(item, "UpdateUpgradeIcon", markBagnon)
 end
 
+-- EllesmereUI Bags (6.20.0-beta7, Discord pethrax 20.12.2026, "Planned" by the user): it replaces the bag frames with buttons of its
+-- own, so none of our hooks reached them. Its public API (EUI_Bags.RegisterItemOverlayIcon(name, fn(btn, data)), read in its
+-- EUI_Bags_Slots.lua 10.2.2) runs our painter for every slot it paints - bags, reagent bag and bank, grid and list -
+-- with data = { bag, slot, info, itemLink } (placeholder slots: no item). As its notes ask: nothing is stored on its buttons (our
+-- two textures live in a weak table of ours) and they hang on btn._textOverlay, the frame over the item icon. Only calls at run
+-- time, nothing of EllesmereUI is shipped. The same marks as everywhere: the arrow top left, the gear-set shield bottom left.
+local euiMarks = setmetatable({}, { __mode = "k" }) -- [their button] = { host, ofaUp, ofaSet }
+local function markEUI(btn, data)
+  if type(btn) ~= "table" then return end
+  local host = btn._textOverlay or btn
+  if type(host) ~= "table" or not host.CreateTexture then return end
+  local link, info = nil, nil
+  if type(data) == "table" then link, info = FLT.Str(data.itemLink), data.info end
+  local id = itemID(link) or (type(info) == "table" and type(info.itemID) == "number" and info.itemID) or nil
+  local up, lighter = false, false
+  if id and on() then up, lighter = isUpgrade(id, true, link) end
+  local set = id and inSet(link) or false
+  local m = euiMarks[btn]
+  if m and m.host ~= host then -- (grid <-> list gave the button another overlay frame: our old textures stay hidden on the old one)
+    if m.ofaUp then m.ofaUp:Hide() end
+    if m.ofaSet then m.ofaSet:Hide() end
+    m = nil
+  end
+  if not (up or set or m) then return end
+  if not m then
+    m = { host = host, CreateTexture = function(_, ...) return host:CreateTexture(...) end } -- (mark() makes its textures on the host)
+    euiMarks[btn] = m
+  end
+  if up or m.ofaUp then upMark(m, 15, "TOPLEFT", 1, -1, up, lighter) end
+  if set or m.ofaSet then mark(m, "ofaSet", "icon_set_mark", 13, "BOTTOMLEFT", 1, 1):SetShown(set) end
+end
+local eui, euiDue
+local function hookEUIBags()
+  local api = EUI_Bags
+  if eui or type(api) ~= "table" or type(api.RegisterItemOverlayIcon) ~= "function" then return end
+  if pcall(api.RegisterItemOverlayIcon, "OneForAll", markEUI) then eui = api end
+end
+-- its bags painted again (worn gear or the weights changed), only while they are open, once per burst
+local function refreshEUI()
+  if euiDue or not (eui and type(eui.RefreshInventory) == "function" and eui.IsVisible and eui:IsVisible()) then return end
+  euiDue = true
+  C_Timer.After(0.3, function()
+    euiDue = false
+    if eui.IsVisible and eui:IsVisible() then pcall(eui.RefreshInventory, eui) end
+  end)
+end
+
 -- the game re-uses item buttons for other bags: mark again whenever a bag frame updates
 local pending
 -- Quest rewards (user 18.10.): a green arrow on reward and choice items that are an upgrade, in the quest giver's
@@ -351,6 +398,7 @@ ev:SetScript("OnEvent", function(self, event)
     end
     hookBaganator()
     hookBagnon()
+    hookEUIBags()
     if QuestInfo_Display then hooksecurefunc("QuestInfo_Display", markQuest) end
     -- worn gear or item data changed: the visible bags again (debounced)
     self:RegisterEvent("PLAYER_EQUIPMENT_CHANGED"); self:RegisterEvent("GET_ITEM_INFO_RECEIVED")
@@ -359,6 +407,7 @@ ev:SetScript("OnEvent", function(self, event)
   if event == "PLAYER_EQUIPMENT_CHANGED" and baganator and baganator.RequestItemButtonsRefresh then
     pcall(baganator.RequestItemButtonsRefresh)
   end
+  if event == "PLAYER_EQUIPMENT_CHANGED" then refreshEUI() end
   for _, f in ipairs(bagFrames()) do if f:IsShown() then later(); return end end
 end)
 
@@ -367,6 +416,7 @@ function GM.Refresh()
   GM.RefreshBags()
   for b in pairs(bagnonSeen) do if b:IsVisible() then markBagnon(b) end end
   if baganator and baganator.RequestItemButtonsRefresh then pcall(baganator.RequestItemButtonsRefresh) end
+  refreshEUI()
 end
 if FLT.QoL and FLT.QoL.On then FLT.QoL.On("arrowTiers", function() GM.Refresh() end) end
 

@@ -745,7 +745,7 @@ local function createPetsPanel(parent)
   local modes = { {key="families", label=N"Families", icon="Interface\\Icons\\Ability_Hunter_BeastTaming"},
     {key="abilities", label=N"Abilities", icon="Interface\\Icons\\Ability_Hunter_BeastTraining"},
     {key="rares", label=N"Rare Tames", icon="Interface\\Icons\\INV_Misc_Head_Tiger_01"},
-    {key="zone", label=N"Current Zone", icon="Interface\\Icons\\INV_Misc_Map_01", new="6.19.0"} }
+    {key="zone", label=N"Current Zone", icon="Interface\\Icons\\INV_Misc_Map_01"} }
   local nav, navY = UI.SideNav(panel, -74, "emblem_pets", L["Hunter Pets"]) -- ht8: the same side list in every tab
   for _, m in ipairs(modes) do
     local b; b, navY = UI.NavEntry(nav, navY, L[m.label], m.icon)

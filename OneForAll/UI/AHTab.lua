@@ -602,20 +602,23 @@ local function makeTab()
     tab = nil
   end
   local tabs = type(ah.Tabs) == "table" and ah.Tabs or {}
-  local ok, b = pcall(CreateFrame, "Button", "OneForAllAHTab", ah, "AuctionHouseFrameDisplayModeTabTemplate")
-  if not (ok and b) then return end
+  local last = tabs[#tabs] -- (the game's last tab)
+  -- 6.20.0-beta6 (user 21.12.2026: "wie andere addons das machen"): the tab hangs on a frame of OUR OWN, as LibAHTab does it - the
+  -- template (parentArray="Tabs") puts every tab made from it into its parent's Tabs list, and with the auction house itself as the
+  -- parent ours stood in the GAME's AuctionHouseFrame.Tabs (6.7.1 - 6.20.0-beta5). Nothing of ours is written into that frame now.
+  local root = CreateFrame("Frame", nil, ah)
+  root:SetSize(10, 10)
+  if last then root:SetPoint("TOPLEFT", last, "TOPRIGHT") else root:SetPoint("TOPLEFT", ah, "BOTTOMLEFT", 20, 2) end
+  local ok, b = pcall(CreateFrame, "Button", "OneForAllAHTab", root, "AuctionHouseFrameDisplayModeTabTemplate")
+  if not (ok and b) then root:Hide(); return end
   tab, own = b, true
   tab:SetText("OFA")
   if PanelTemplates_TabResize then pcall(PanelTemplates_TabResize, tab, 20, nil, 70) end
-  -- the last tab that is not ours: the template's OnLoad puts the new tab into ah.Tabs itself (6.7.1, "Cannot anchor to itself" -
-  -- no OFA tab for players without Auctionator / TSM)
-  local last
-  for n = #tabs, 1, -1 do if tabs[n] ~= tab then last = tabs[n]; break end end
   -- the gap of LibAHTab: 3, -14 only on the old Classic clients - WoW Forever is WOW_PROJECT_CAMELOT (6.7.1, user 01.12.: "da stimmt das
   -- spacing nicht", the tab ran 14 px into "Auctions")
   local offset = 3
   if WOW_PROJECT_ID and WOW_PROJECT_MAINLINE and WOW_PROJECT_ID ~= WOW_PROJECT_MAINLINE and WOW_PROJECT_ID ~= WOW_PROJECT_CAMELOT then offset = -14 end
-  if last then tab:SetPoint("TOPLEFT", last, "TOPRIGHT", offset, 0) else tab:SetPoint("TOPLEFT", ah, "BOTTOMLEFT", 20, 2) end
+  tab:SetPoint("TOPLEFT", root, "TOPLEFT", last and offset or 0, 0)
   if PanelTemplates_DeselectTab then pcall(PanelTemplates_DeselectTab, tab) end
   tab:SetScript("OnClick", function(self)
     if ah.SetDisplayMode then pcall(ah.SetDisplayMode, ah, {}) end -- (the game's page frames hidden)
@@ -907,9 +910,8 @@ local redrawDue = false
 ev:SetScript("OnEvent", function(_, e, id, success)
   if e == "AUCTION_HOUSE_SHOW" then
     if not on() then if tab then tab:Hide() end return end
-    -- with a controller in use no tab (6.19.0-beta2, Discord oftiel 18.12.2026): a tab of ours in the auction house taints the game's
-    -- controller UI (focus of its menus, then "SetPreferredGamepadInteractTarget" blocked on Esc) - nothing changes for mouse players
-    if FLT.PadActive and FLT.PadActive() then if tab then tab:Hide() end return end
+    -- (6.19.0 - 6.20.0-beta5 made no tab with a controller / the Gamepad UI, because one player's controller UI was tainted -
+    -- taken out in beta6, user 21.12.2026: a feature is not switched off for one report; the tab is there for everyone again)
     FLT.SafeCall("AHTab", build)
     -- the tab one frame later, after Auctionator / TSM added theirs on this same event (so ours is the last); 1 s before
     -- (6.7.0, user 01.12. 17:31: "ja bitte kuerzer")

@@ -1267,13 +1267,13 @@ function UI.Slider(parent, w, minV, maxV, step, onChange)
 end
 
 -- colours of the recipe knowers (I / guild / other players), shown with UI.Mark below
-UI.KNOW_COLORS = { me = {0.92, 0.78, 0.35}, guild = {0.45, 0.85, 0.45}, other = {0.45, 0.68, 0.92} }
+UI.KNOW_COLORS = { me = {0.92, 0.78, 0.35}, guild = {0.45, 0.85, 0.45}, other = {0.45, 0.68, 0.92}, alt = {0.95, 0.60, 0.32} }
 
 -- Status symbol instead of a plain coloured dot (6.2.3, user 10.11.: colour weakness): a white glyph from
 -- Assets/know_marks (tools/art/know_marks.py) tinted in the state's colour, so the shape tells the state too.
 -- m = UI.Mark(parent, size, kind, r, g, b); m:SetKind(kind); m:SetColor(r, g, b)
 UI.MARK_CELL = { check = 0, guild = 1, person = 2, bag = 3, bank = 4, pencil = 5, bang = 6, ring = 7 }
-UI.KNOW_MARKS = { me = "check", guild = "guild", other = "person" }
+UI.KNOW_MARKS = { me = "check", guild = "guild", other = "person", alt = "person" } -- (other: only with the channel search, off since 6.1.4)
 function UI.Mark(parent, size, kind, r, g, b)
   local f = CreateFrame("Frame", nil, parent); f:SetSize(size, size)
   local t = f:CreateTexture(nil, "ARTWORK", nil, 2); t:SetAllPoints(); FLT.SetTex(t, ASSET_ROOT .. "know_marks")

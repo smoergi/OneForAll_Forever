@@ -23,6 +23,7 @@ local HIGH = { [4] = { 91.45, 0.65 }, [3] = { 81.375, 0.8125 }, [2] = { 73, 1 } 
 local LOW = { [4] = { 26, 1.2 }, [3] = { 0.75, 1.8 }, [2] = { 8, 2 }, [1] = { 0, 2.25 } }
 local EPIC_LOW = { [4] = { 0.25, 1.6275 } }
 local floor = math.floor
+local L = FLT.L or setmetatable({}, { __index = function(_, k) return k end }) -- (tests without Locales)
 
 local function secret(...) return FLT.IsSecret and FLT.IsSecret(...) or false end
 
@@ -212,6 +213,173 @@ function GS.Debug()
   end
 end
 GS._charLabel = function() return charFS end -- tests
+
+-- Gear Score, item level and spec of OTHER players in their tooltip (6.20.0-beta2 / beta4, user 20.12.2026: "Gearscore im tooltip bei
+-- Spielern", "auch ilvl wie im screenshot ... auch optional mit schalter der spec"; QoL "tipGearScore" and "tipSpec", both on). The game
+-- only tells another player's gear and talents after an inspect request, so: pointing at a player asks for it (NotifyInspect - in
+-- inspect range, out of combat, not while the inspect window is open, at most one request every 1.5 s), INSPECT_READY reads both and
+-- the lines are added to the tooltip that is still open. Kept for 10 minutes per player, so pointing again shows them at once (also
+-- in combat). Values the game hides (secret) = no line.
+--   Balance (37/0/13)                 <- tipSpec: the tree with the most points and the points per tree
+--   Gear Score: 502          iLvl 43  <- tipGearScore: the score in its colour, the average item level on the right
+do
+  local seen, count = {}, 0 -- [guid] = { score, level, time, points per tree or false, classID }
+  local KEEP, GAP = 600, 1.5
+  local asked, lastAsk, watch = nil, 0, nil
+  local function now() return (GetTime and GetTime()) or 0 end
+  local function opt(k) return FLT.QoL and FLT.QoL.Get and FLT.QoL.Get(k) and true or false end
+  local function tipOn() return opt("tipGearScore") or opt("tipSpec") end
+  -- the GUID of a unit that is a player (nil: no player, or hidden by the game)
+  local function playerGuid(unit)
+    if not (unit and UnitIsPlayer and UnitGUID) then return nil end
+    local isP = UnitIsPlayer(unit)
+    if secret(isP) or not isP then return nil end
+    local guid = UnitGUID(unit)
+    if secret(guid) or type(guid) ~= "string" then return nil end
+    return guid
+  end
+  local function inspectOpen() return type(InspectFrame) == "table" and InspectFrame.IsShown and InspectFrame:IsShown() or false end
+  -- score, level of the inspected unit; nil while the game has not sent every item yet
+  local function read(unit)
+    local _, class = UnitClass(unit)
+    if secret(class) then return nil end
+    local missing = false
+    -- every item once first: GS.Of stops at the first one the client does not know, so each look would load only that one
+    for _, slot in ipairs(ORDER) do
+      local l = GetInventoryItemLink(unit, slot)
+      if l and not secret(l) then GS.Item(l) end
+    end
+    local s, lv = GS.Of(function(slot)
+      local l = GetInventoryItemLink(unit, slot)
+      if secret(l) then missing = true; return nil end
+      if not l and GetInventoryItemID then
+        local id = GetInventoryItemID(unit, slot)
+        if secret(id) then missing = true; return nil end
+        if id then missing = true; GS.Item(id) end -- (worn, but its link is not there yet: asks the game for the item)
+      end
+      return l
+    end, class)
+    if missing then return nil end
+    return s, lv
+  end
+  -- "Balance (37/0/13)" from the points per tree (nil: none)
+  function GS.SpecText(classID, pts)
+    if type(pts) ~= "table" then return nil end
+    local a, b, c = tonumber(pts[1]) or 0, tonumber(pts[2]) or 0, tonumber(pts[3]) or 0
+    if a + b + c <= 0 then return nil end
+    local best = (a >= b and a >= c) and 1 or (b >= c and 2 or 3)
+    local data = FLT.TALENT_DATA and FLT.TALENT_DATA[classID]
+    local name = data and data.trees and data.trees[best]
+    local nums = string.format("%d/%d/%d", a, b, c)
+    return name and (L[name] .. " (" .. nums .. ")") or nums
+  end
+  -- the lines of one player (hit = his seen entry); true when one was added
+  local function addLines(tt, guid, hit)
+    if tt._ofaGS == guid then return false end
+    local added = false
+    if opt("tipSpec") then
+      local text = GS.SpecText(hit[5], hit[4])
+      if text then tt:AddLine(text, 1, 1, 1); added = true end
+    end
+    local s, lv = hit[1], hit[2]
+    if opt("tipGearScore") and s and s > 0 then
+      local r, g, b = GS.Color(s)
+      tt:AddDoubleLine(L["Gear Score"] .. ": " .. s, "iLvl " .. floor(tonumber(lv) or 0), r, g, b, 1, 0.82, 0)
+      added = true
+    end
+    if added then tt._ofaGS = guid end
+    return added
+  end
+  local function unitOf(guid)
+    if playerGuid("mouseover") == guid then return "mouseover" end
+    if playerGuid("target") == guid then return "target" end
+  end
+  local function ready(guid, try)
+    if secret(guid) or guid ~= asked then return end
+    local unit = unitOf(guid)
+    if not unit then asked = nil; return end
+    local s, lv = read(unit)
+    if not s then -- items still loading: look again, a few times
+      try = (try or 0) + 1
+      if try <= 4 and C_Timer and C_Timer.After then C_Timer.After(0.4, function() ready(guid, try) end) else asked = nil end
+      return
+    end
+    local _, _, classID = UnitClass(unit)
+    local pts
+    if FLT.TalentPointsPerTree and not secret(classID) then
+      local ok, p = pcall(FLT.TalentPointsPerTree, unit)
+      pts = ok and p or nil
+    end
+    asked = nil
+    -- (InspectFrame.unit: the player is just opening the game's inspect window on somebody - its data must stay)
+    if ClearInspectPlayer and not inspectOpen() and not (type(InspectFrame) == "table" and InspectFrame.unit ~= nil) then pcall(ClearInspectPlayer) end
+    if count > 300 then seen, count = {}, 0 end
+    if not seen[guid] then count = count + 1 end
+    local hit = { s, lv, now(), pts or false, not secret(classID) and classID or nil }
+    seen[guid] = hit
+    -- the tooltip still shows this player: add the lines (only while the mouse is on him - a Show() would stop a fading tooltip)
+    local tt = GameTooltip
+    if tt and tt.IsShown and tt:IsShown() and tipOn() and playerGuid("mouseover") == guid and addLines(tt, guid, hit) then tt:Show() end
+  end
+  local ask
+  -- too early for a request (moved quickly from one player to the next): one look again a moment later, as long as the mouse stays on a
+  -- player who has no lines yet
+  local waiting = false
+  local function askLater(delay)
+    if waiting or not (C_Timer and C_Timer.After) then return end
+    waiting = true
+    C_Timer.After(delay, function()
+      waiting = false
+      local guid = playerGuid("mouseover")
+      local tt = GameTooltip
+      if not guid or not tipOn() or not (tt and tt.IsShown and tt:IsShown()) then return end
+      local hit = seen[guid]
+      if hit and now() - hit[3] < KEEP then return end
+      ask("mouseover", guid)
+    end)
+  end
+  function ask(unit, guid)
+    local t = now()
+    if not (NotifyInspect and CanInspect) or inspectOpen() then return end
+    if asked and t - lastAsk < 3 then if asked ~= guid then askLater(0.5) end return end -- (an answer is still on its way)
+    if t - lastAsk < GAP then askLater(GAP - (t - lastAsk) + 0.05) return end
+    if InCombatLockdown and InCombatLockdown() then return end
+    local ok, can = pcall(CanInspect, unit)
+    if not ok or secret(can) or not can then return end
+    if not watch then
+      watch = CreateFrame("Frame")
+      if not pcall(watch.RegisterEvent, watch, "INSPECT_READY") then return end
+      watch:SetScript("OnEvent", function(_, _, g)
+        if FLT.SafeCall then FLT.SafeCall("GearScore", ready, g) else ready(g) end
+      end)
+    end
+    asked, lastAsk = guid, t
+    pcall(NotifyInspect, unit)
+  end
+  -- from the unit tooltip (QoL.lua setupTooltips)
+  function GS.UnitTip(tt)
+    if type(tt) ~= "table" then return end
+    tt._ofaGS = nil
+    if not tipOn() or not tt.GetUnit then return end
+    local _, unit = tt:GetUnit()
+    unit = FLT.Str and FLT.Str(unit) or unit
+    local guid = playerGuid(unit)
+    if not guid then return end
+    local mineToo = UnitIsUnit and UnitIsUnit(unit, "player")
+    if not secret(mineToo) and mineToo then
+      local s, lv = GS.Player()
+      local _, _, classID = UnitClass("player")
+      local pts
+      if opt("tipSpec") and FLT.TalentPointsPerTree then local ok, p = pcall(FLT.TalentPointsPerTree); pts = ok and p or nil end
+      addLines(tt, guid, { s, lv, 0, pts or false, classID })
+      return
+    end
+    local hit = seen[guid]
+    if hit and now() - hit[3] < KEEP then addLines(tt, guid, hit); return end
+    ask(unit, guid)
+  end
+  GS._ready, GS._seen = ready, function() return seen end -- tests
+end
 
 local pending
 local function changed()

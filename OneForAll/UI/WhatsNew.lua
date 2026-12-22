@@ -49,6 +49,8 @@ local NEWS_AUTO = true -- set true (and a new NEWS_ID) for the next release with
 -- automatically (NEWS_ID stays "6.17.0").
 -- 6.19.0 (user 20.12.2026: Gear Score, Hunter Pets "Current Zone", recipe details "To craft / Profit"; popup "Nein, kein Popup"): NOT
 -- shown automatically (NEWS_ID stays "6.17.0").
+-- 6.20.0 (user 22.12.2026: recipes of your alts, Gear Score and spec in the tooltip, flight times + auction house tab; popup "Nein, kein
+-- Popup"): NOT shown automatically (NEWS_ID stays "6.17.0"). The block of 6.10.0 dropped out (10 blocks).
 local NEWS_ID = "6.17.0"
 
 -- images (optional): pictures in a row under the lines, each { tex, shown width, shown height, texcoord right,
@@ -60,6 +62,23 @@ local NEWS_ID = "6.17.0"
 -- its block { ver, entries } on top and drops the eleventh; the older blocks stay as they are (their buttons must still lead somewhere -
 -- take a button out of an old block when its page is gone). The popup opens the newest block; the drop-down in its head shows the others.
 local NEWS = {
+ { ver = "6.20.0", entries = {
+  { icon = "Interface\\Icons\\INV_Misc_Book_09", title = N"Recipes of your other characters", tab = "professions", button = N"Open Professions",
+    lines = {
+      N"|cff7fd4ffAll recipes|r - a mark shows what your other characters on this server and faction can craft; the details name them with level and skill.",
+      N"|cff7fd4ffMy alts|r - the filter next to the search shows only their recipes. A character shows up once he has opened his profession window with OneForAll.",
+    } },
+  { icon = "Interface\\Icons\\INV_Chest_Plate16", title = N"Gear Score and spec of players",
+    lines = {
+      N"|cff7fd4ffTooltip|r - point at another player: a moment later his Gear Score, average item level and talent spec appear.",
+      N"|cff7fd4ffSwitches|r - both lines have their own in Quality of Life > Tooltips; they are on.",
+    } },
+  { icon = "Interface\\Icons\\INV_Misc_PocketWatch_01", title = N"Flight times and the auction house tab",
+    lines = {
+      N"|cff7fd4ffFlight times|r - a route now shows the real time of your last flight; times that were too short are corrected.",
+      N"|cff7fd4ffOFA tab|r - it is back in the auction house for everyone. Version 6.19 hid it when the game saw a controller.",
+    } },
+ } },
  { ver = "6.19.0", entries = {
   { icon = "Interface\\Icons\\INV_Chest_Plate16", title = N"Gear Score", tab = "armory", button = N"Open the Armory",
     lines = {
@@ -184,26 +203,6 @@ local NEWS = {
       N"Armory > Gear Sets: build your own gear sets - a name, an icon and one spec per set - and put one on with a click. A slot you leave empty stays empty.",
       N"Item tooltips and the arrows in your bags compare with the set of each spec: green for the spec you play, blue for another spec's set. A yellow shield marks bag items that belong to a set.",
       N"Switch sets on the info bar (element \"Gear Sets\") or with a macro: /ofa set <name>.",
-    } },
- } },
- { ver = "6.10.0", entries = {
-  { icon = "Interface\\Icons\\INV_Misc_Gear_01", title = N"Plugins from other addons",
-    lines = {
-      N"New tab \"3rd party plugins\" (the jigsaw symbol at the end of the tab bar): other addons can add their own pages to OneForAll. Addon authors find the description in API.md in OneForAll's folder.",
-      N"Settings moved: it is now the gear button at the top right of the window, next to Discord.",
-    } },
-  { icon = "Interface\\Icons\\INV_Misc_Note_01", title = N"Other addons on the info bar",
-    lines = {
-      N"Right-click the info bar and open \"Other addons\": elements of addons that support Data Broker (the ones Titan Panel shows) can be put on OneForAll's info bar. Tooltip and clicks are the addon's own.",
-    } },
-  { icon = "Interface\\Icons\\Spell_Holy_MagicalSentry", title = N"Buff reminder: buff families and places",
-    lines = {
-      N"Buffs that replace each other count as one - Arcane Intellect and Arcane Brilliance, Fortitude and its Prayer, Mark and Gift of the Wild, the Blessings and more. With one of them on you the other is not reported as run out.",
-      N"\"Watched buffs\" opens a list: choose for every buff where it reminds you - World, Dungeon, Raid, PvP.",
-    } },
-  { icon = "Interface\\Icons\\INV_Misc_Map_01", title = N"Your position on the dungeon map is gone",
-    lines = {
-      N"Since Blizzard's game update of 5 December 2026 addons can no longer find your position inside dungeons, so the arrow on the dungeon map was taken out. The dungeon map itself, its bosses and the path work as before.",
     } },
  } },
 }
