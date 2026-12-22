@@ -325,8 +325,36 @@ FLT.TalentReferenceLayout=referenceLayout -- tests (tools/tests/t_talentlayout.l
 -- Points spent per talent tree of the active talents { tree1, tree2, tree3 } (Gear Planner Value picks the
 -- tree with the most points). Forever: the trait tree of the active config, nodes placed into trees with
 -- TalentData.lua like the planner does; older clients: GetTalentTabInfo. nil when nothing can be read.
-function FLT.TalentPointsPerTree()
-  local _, _, classID = UnitClass("player")
+-- 6.20.0-beta4: inspectUnit = a player the game was just asked about (NotifyInspect -> INSPECT_READY): his trees from the
+-- inspect config (Constants.TraitConsts.INSPECT_TRAIT_CONFIG_ID) resp. GetTalentTabInfo(i, true); nil when he has no points or
+-- nothing came. Call it in a pcall - what the game gives for another player is not ours to trust.
+function FLT.TalentPointsPerTree(inspectUnit)
+  local _, _, classID = UnitClass(inspectUnit or "player")
+  if inspectUnit then
+    local pts
+    local configID = Constants and Constants.TraitConsts and Constants.TraitConsts.INSPECT_TRAIT_CONFIG_ID
+    if classID and configID and C_Traits and C_Traits.GetConfigInfo and C_Traits.GetTreeNodes and C_Traits.GetNodeInfo then
+      local ok, _, all = pcall(collectNodes, configID)
+      local okP, placed = pcall(referenceLayout, configID, ok and all or {}, classID, { entries = {} })
+      if ok and okP and placed then
+        pts = { 0, 0, 0 }
+        for _, p in ipairs(placed) do
+          local ni = p.node.info
+          pts[p.tree] = (pts[p.tree] or 0) + (tonumber(ni.currentRank or ni.ranksPurchased) or 0)
+        end
+      end
+    end
+    if not (pts and pts[1] + pts[2] + pts[3] > 0) and GetTalentTabInfo then
+      pts = {}
+      for i = 1, 3 do
+        local ok, a, b, c, d, e = pcall(GetTalentTabInfo, i, true)
+        if not ok then return nil end
+        pts[i] = (type(a) == "string" and tonumber(c)) or tonumber(e) or 0
+      end
+    end
+    if pts and pts[1] + pts[2] + pts[3] > 0 then return pts end
+    return nil
+  end
   if classID and C_ClassTalents and C_ClassTalents.GetActiveConfigID and C_Traits and C_Traits.GetConfigInfo then
     local ok, configID = pcall(C_ClassTalents.GetActiveConfigID)
     if ok and configID then

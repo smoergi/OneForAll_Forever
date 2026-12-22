@@ -185,6 +185,7 @@ local function eachOwnProfession(fn)
   return any, full
 end
 local function readSkillLines()
+  if FLT.OwnProfessions then FLT.OwnProfessions() end
   local seen = {}
   local _, full = eachOwnProfession(function(prof, rank, maxRank) local p = profDB(prof); p.skill = rank; p.maxSkill = maxRank; seen[prof] = true end)
   -- an unlearned profession is forgotten (6.2.12-beta16, user 18.11.: "wenn man eine verlernt bleibt die fuer immer im OFA
@@ -559,6 +560,48 @@ local function onlineOthers(prof, spell)
   return nil
 end
 
+-- Your other characters who know a recipe (6.20.0-beta13, Discord lufyris / koopa3833, user 22.12.2026: "neben den eigenen und der der
+-- gilde auch die von den eigenen alts"): OneForAllDB.altRecipes (QoL.SnapshotRecipes, kept at login and logout), only
+-- characters of this world and faction that were not taken off the "plan for" list (Who.IsHidden, e.g. deleted ones). Faction, level and
+-- skill come from OneForAllDB.chars: one without an entry there (forgotten, or not played since 6.7.0) is left out, and so is a
+-- profession his skill list does not have any more. altsOf: the characters with this profession, worked out once per refresh of the list.
+local altProf, altList
+local function altsOf(prof)
+  if altProf == prof and altList then return altList end
+  altProf, altList = prof, {}
+  local all = type(OneForAllDB) == "table" and OneForAllDB.altRecipes
+  if type(all) ~= "table" then return altList end
+  local chars = type(OneForAllDB.chars) == "table" and OneForAllDB.chars or {}
+  local fac = UnitFactionGroup and UnitFactionGroup("player")
+  local Who = FLT.Who
+  for key, data in pairs(all) do
+    local known = type(data) == "table" and data[prof]
+    if type(known) == "table" and not FLT.IsMyChar(key) and FLT.SameWorld(key, select(2, FLT.CharOf(key, data)))
+      and not (Who and Who.IsHidden and Who.IsHidden(key)) then
+      local c = chars[key]
+      if type(c) == "table" and not (fac and c.faction and c.faction ~= fac) then
+        local e = { FLT.CharLabel(all, key, data), true, known = known, level = c.lv, class = select(3, FLT.CharOf(key, data)) }
+        for _, p in ipairs(type(c.profs) == "table" and c.profs or {}) do
+          if (FLT.SkillKey and FLT.SkillKey(p[1]) or p[1]) == prof and p[2] then e.skill = p[2] .. (p[3] and ("/" .. p[3]) or "") end
+        end
+        if e[1]:find("(", 1, true) then e.class = nil end -- (the label names the class already)
+        if e.skill or not (type(c.profs) == "table" and c.profs[1]) then altList[#altList + 1] = e end
+      end
+    end
+  end
+  table.sort(altList, function(a, b) return a[1] < b[1] end)
+  return altList
+end
+local function altKnows(prof, spell)
+  for _, e in ipairs(altsOf(prof)) do if e.known[spell] then return true end end
+  return false
+end
+function FLT.GetAltRecipeKnowers(prof, spell)
+  local out
+  for _, e in ipairs(altsOf(prof)) do if e.known[spell] then out = out or {}; out[#out + 1] = e end end
+  return out
+end
+
 -- Recipes a dungeon boss drops: Data\Professions\BossDrops.lua (Wowhead
 -- Forever drop data) plus the drop sources stored with the recipes.
 local bossIndex
@@ -598,7 +641,8 @@ function FLT.RecipeKnowState(prof, r)
   local list = FLT.GetOtherRecipeKnowers and FLT.GetOtherRecipeKnowers(prof, r.s)
   local other = false
   for _, g in ipairs(list or {}) do if g[2] then other = true; break end end
-  return p.known[r.s] and true or false, guild and true or false, other
+  altList = nil -- (asked outside the list: read anew)
+  return p.known[r.s] and true or false, guild and true or false, other, altKnows(prof, r.s)
 end
 
 local function difficulty(r, skill)
@@ -717,7 +761,7 @@ function UI.CreateRecipeBrowser(parent)
     local lx = -14
     local K = UI.KNOW_COLORS
     local M = UI.KNOW_MARKS
-    local specs = {{L["Other users"] .. " |cff9d9d9d(" .. L["only visible when online"] .. ")|r", K.other, M.other}, {L["Guild member"], K.guild, M.guild}, {L["I know it"], K.me, M.me}}
+    local specs = {{L["Other users"] .. " |cff9d9d9d(" .. L["only visible when online"] .. ")|r", K.other, M.other}, {L["Guild member"], K.guild, M.guild}, {L["My alts"], K.alt, M.alt}, {L["I know it"], K.me, M.me}}
     if FLT.RecipeChannelOff then table.remove(specs, 1) end -- 6.1.4: no search among other users
     for i, spec in ipairs(specs) do
       local t = FLT.NewFS(f, nil, "OVERLAY", "GameFontHighlightSmall"); t:SetPoint("TOPRIGHT", lx, -14); t:SetText(spec[1]); t:SetTextColor(FLT.TextC(0.85, 0.82, 0.75))
@@ -726,6 +770,10 @@ function UI.CreateRecipeBrowser(parent)
         t:SetWidth(t:GetStringWidth() or 200); t:SetJustifyH("RIGHT"); f.otherLegend = t
       end
       local ic = UI.Mark(f, 14, spec[3], unpack(spec[2])); ic:SetPoint("RIGHT", t, "LEFT", -4, 0)
+      if spec[3] == M.alt and spec[2] == K.alt then
+        local nm = UI.NewMark(f, string.format(L["New in OneForAll %s."], "6.20.0")); nm:SetPoint("RIGHT", ic, "LEFT", -1, 0)
+        lx = lx - 12
+      end
       legendFirst = ic -- the last one created is the left-most ("I know it")
       lx = lx - (t:GetStringWidth() or 60) - 34
     end
@@ -764,7 +812,7 @@ function UI.CreateRecipeBrowser(parent)
   -- who knows it (6.2.0, user 07.11.: "Meine Rezepte / Gilde / Beides" and back to "Alle"): the funnel like the source
   -- filter of the Gear Planner; OneForAllDB.recipeKnowFilter = "mine" / "guild" / "both" (you or the guild), nil = all
   -- "notmine" (6.2.1, user 08.11.): the recipes this character has not learned yet
-  local KNOW = { { key = "all", label = N"All recipes" }, { key = "mine", label = N"My recipes" },
+  local KNOW = { { key = "all", label = N"All recipes" }, { key = "mine", label = N"My recipes" }, { key = "alts", label = N"My alts" },
     { key = "notmine", label = N"Not learned" }, { key = "guild", label = N"Guild" }, { key = "both", label = N"Mine or guild" } }
   local function knowFilter() local v = type(OneForAllDB) == "table" and OneForAllDB.recipeKnowFilter; return v ~= "all" and v or nil end
   local function knowLabel(k) for _, o in ipairs(KNOW) do if o.key == k then return L[o.label] end end end
@@ -775,7 +823,7 @@ function UI.CreateRecipeBrowser(parent)
   funnel:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:AddLine(L["Recipe filter"], 1, 0.82, 0)
     GameTooltip:AddLine(knowLabel(knowFilter() or "all"), 1, 1, 1)
-    GameTooltip:AddLine(L["Who knows the recipe: you, a guild member, or either of you - or what you have not learned yet."], 0.8, 0.8, 0.8, true)
+    GameTooltip:AddLine(L["Who knows the recipe: you, your other characters, a guild member, or you and the guild - or what you have not learned yet."], 0.8, 0.8, 0.8, true)
     GameTooltip:Show()
   end)
   funnel:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -807,7 +855,6 @@ function UI.CreateRecipeBrowser(parent)
   -- Crafting List / Craft buttons stacked right of Skill / Use / Learned from (5.7.3, user 24.10.; UI/CraftList.lua).
   -- Anchored once, it scrolls with the detail.
   local recipeBar = FLT.CraftList and FLT.CraftList.RecipeBar(rchild)
-  local costMark -- the "New" mark beside "To craft" in the details (6.19.0-beta10; one frame, moved to the row)
   if recipeBar then recipeBar:SetPoint("TOPRIGHT", rchild, "TOPRIGHT", -32, -100); recipeBar:Hide() end
   UI.AutoHideScrollBar(rsf)
 
@@ -1017,7 +1064,8 @@ function UI.CreateRecipeBrowser(parent)
     -- 6.1.0 (user 03.11.): no automatic search when a recipe is opened - only the "Search" button asks the channel
     local guild = FLT.GetGuildRecipeKnowers and FLT.GetGuildRecipeKnowers(prof, r.s)
     local others = onlineOthers(prof, r.s)
-    sub:SetText((r.cat or "") .. (p.known[r.s] and "   " .. FLT.SkinHex("ffd926") .. L["Known"] .. "|r" or (guild and "   |cff59ff73" .. L["Known in your guild"] .. "|r" or (others and "   |cff5ab3ff" .. L["Known by other players"] .. "|r" or ""))))
+    local alts = FLT.GetAltRecipeKnowers(prof, r.s)
+    sub:SetText((r.cat or "") .. (p.known[r.s] and "   " .. FLT.SkinHex("ffd926") .. L["Known"] .. "|r" or (alts and "   |cfff29952" .. L["Known by your alts"] .. "|r") or (guild and "   |cff59ff73" .. L["Known in your guild"] .. "|r" or (others and "   |cff5ab3ff" .. L["Known by other players"] .. "|r" or ""))))
     do -- "Requires Elemental Leatherworking" (beta9)
       local sp, sn, have = FLT.RecipeSpec(prof, r)
       if sp then sub:SetText((sub:GetText() or "") .. "   " .. (have and "|cffffc040" or "|cffff6060") .. string.format(L["Requires %s"], sn) .. "|r") end
@@ -1049,7 +1097,6 @@ function UI.CreateRecipeBrowser(parent)
       return h
     end
     local function c(col, v) local k = DIFF[col]; return string.format("|cff%02x%02x%02x%s|r", math.floor(k[1] * 255), math.floor(k[2] * 255), math.floor(k[3] * 255), tostring(v)) end
-    if costMark then costMark:Hide() end
     y = section(L["Details"], y, function(b, y1) box, by = b, y1
     line(L["Skill"], (r.req and (string.format(L["learn at %s"], r.req) .. "   ") or ((not r.ri and not r.fav and not r.start) and "|cff9d9d9d" .. L["learn level: visit a trainer"] .. "|r   " or "")) .. c("yellow", r.y) .. "  " .. c("green", r.g) .. "  " .. c("gray", r.gr))
     do -- chance of a skill-up at your skill (yellow / green only)
@@ -1076,6 +1123,8 @@ function UI.CreateRecipeBrowser(parent)
         local n = src.dn or #src.d
         how[#how + 1] = (n >= 10) and "|cffff9933" .. L["World drop"] .. "|r" or "|cffff9933" .. L["Drop"] .. "|r (" .. (n == 1 and L["1 mob"] or string.format(L["%d mobs"], n)) .. ")"
       end
+      -- 6.20.0-beta2: src.wd = a world drop whose mobs we do not know (no vendor sells it in WoW Forever any more)
+      if src.wd and not src.d then how[#how + 1] = "|cffff9933" .. L["World drop"] .. "|r" end
       if src.qs then how[#how + 1] = "|cff7fbfff" .. L["Quest reward"] .. "|r" end
       -- 6.12.0-beta14 (sources from QuestieDB): inside another item, an object in the world, fishing
       if src.ci then how[#how + 1] = "|cffff9933" .. L["Found in:"] .. "|r " .. NM(src.ci) end
@@ -1097,9 +1146,7 @@ function UI.CreateRecipeBrowser(parent)
       if SU and SU.RecipeMoney then cost, sale = SU.RecipeMoney(prof, r) end
       local function coins(v) return FLT.QoL and FLT.QoL.Money and FLT.QoL.Money(math.floor(v + 0.5)) or tostring(math.floor(v + 0.5)) end
       if cost then
-        local h = line(L["To craft"], coins(cost))
-        if not costMark and UI.NewMark then costMark = UI.NewMark(box, string.format(L["New in OneForAll %s."], "6.19.0")) end
-        if costMark then costMark:SetParent(box); costMark:ClearAllPoints(); costMark:SetPoint("LEFT", h, "RIGHT", 3, 0); costMark:Show() end
+        line(L["To craft"], coins(cost))
         if sale then
           local profit = sale - cost
           line(L["Profit"], (profit < 0 and "|cffff6060-" or "|cff59ff73+") .. coins(math.abs(profit)) .. "|r")
@@ -1131,17 +1178,18 @@ function UI.CreateRecipeBrowser(parent)
     local INST = { raid = N"in a raid", party = N"in a dungeon", pvp = N"in a battleground", arena = N"in an arena", scenario = N"in a scenario" }
     -- Guild: online members, offline ones with "Show offline".
     -- Other players: only those online right now.
-    local function knowers(label, list, col, isGuild)
+    -- Your other characters (isAlt): all of them, with their skill.
+    local function knowers(label, list, col, isGuild, isAlt)
       if not list then return end
       local hidden = 0
-      if not (isGuild and showOffline()) then
+      if not isAlt and not (isGuild and showOffline()) then
         local on = {}
         for _, g in ipairs(list) do if g[2] then on[#on + 1] = g else hidden = hidden + 1 end end
         list = on
       end
       -- other players: search state line (6.1.0), shown also without results
       local state
-      if not isGuild then
+      if not isGuild and not isAlt then
         hidden = 0
         if FLT.RecipeSearchState then state = FLT.RecipeSearchState(prof, r.s) end -- (not "a and f()": keeps one value)
         if state == "off" then return end -- shown also before any search, with the "Search" button
@@ -1155,12 +1203,13 @@ function UI.CreateRecipeBrowser(parent)
       local box = dframe("Frame")
       local card
       if col == "|cff59ff73" then card = UI.Card(rchild, box, 5, {0.30, 0.55, 0.30, 0.85}, {0.06, 0.13, 0.07, 0.80}, "BACKGROUND", 0)
+      elseif isAlt then card = UI.Card(rchild, box, 5, {0.62, 0.42, 0.24, 0.85}, {0.15, 0.10, 0.05, 0.80}, "BACKGROUND", 0)
       else card = UI.Card(rchild, box, 5, {0.30, 0.45, 0.68, 0.85}, {0.05, 0.09, 0.16, 0.80}, "BACKGROUND", 0) end
       for _, t in ipairs(card.border.pieces) do detailWidgets[#detailWidgets + 1] = t end
       for _, t in ipairs(card.fill.pieces) do detailWidgets[#detailWidgets + 1] = t end
       y = y - 6
       local hk = dtext("GameFontNormal"); hk:SetPoint("TOPLEFT", 10, y); hk:SetText(label); hk:SetTextColor(FLT.TextC(unpack(GOLD)))
-      if not isGuild then
+      if not isGuild and not isAlt then
         -- "Search again" (at most every 30 s) and the state of the search
         local holder = dframe("Frame"); holder:SetSize(104, 22); holder:SetPoint("TOPLEFT", 286, y + 2)
         local sb = UI.GoldButton(holder, state and L["Search again"] or L["Search"], 100, 20, nil, 11); sb:SetPoint("RIGHT", 0, 0)
@@ -1199,9 +1248,10 @@ function UI.CreateRecipeBrowser(parent)
           more:SetText(string.format(L["+%d more"], #list - 8)); y = y - 18; break
         end
         local row = dframe("Frame"); row:SetSize(396, 22); row:SetPoint("TOPLEFT", 12, y)
-        local t = FLT.NewFS(row, nil, "OVERLAY", "GameFontHighlightSmall"); t:SetPoint("LEFT", 0, 0); t:SetWidth(300); t:SetJustifyH("LEFT"); t:SetWordWrap(false)
+        local t = FLT.NewFS(row, nil, "OVERLAY", "GameFontHighlightSmall"); t:SetPoint("LEFT", 0, 0); t:SetWidth(isAlt and 380 or 300); t:SetJustifyH("LEFT"); t:SetWordWrap(false)
         local where
-        if g[2] then
+        if isAlt then where = g.skill and "|cffd0c8b0" .. string.format(L["skill %s"], g.skill) .. "|r" or ""
+        elseif g[2] then
           where = g[3] and ("|cffd0c8b0" .. g[3] .. "|r") or "|cffd0c8b0" .. L["online"] .. "|r"
           if g[4] and INST[g[4]] then where = where .. "  |cffff9933(" .. L[INST[g[4]]] .. ")|r" end
         else
@@ -1216,7 +1266,7 @@ function UI.CreateRecipeBrowser(parent)
           if cls then parts[#parts + 1] = cls end
           if #parts > 0 then who = "|cff9d9d9d, " .. table.concat(parts, " ") .. "|r" end
         end
-        t:SetText((g[2] and col or "|cff9d9d9d") .. g[1] .. "|r" .. who .. "|cff9d9d9d - |r" .. where)
+        t:SetText((g[2] and col or "|cff9d9d9d") .. g[1] .. "|r" .. who .. (where ~= "" and "|cff9d9d9d - |r" or "") .. where)
         if g.seen then
           row:EnableMouse(true)
           local seen = g.seen
@@ -1228,7 +1278,7 @@ function UI.CreateRecipeBrowser(parent)
           end)
           row:SetScript("OnLeave", function() GameTooltip:Hide() end)
         end
-        if g[2] then
+        if g[2] and not isAlt then
           local wb = UI.GoldButton(row, L["Whisper"], 70, 20, nil, 11); wb:SetPoint("RIGHT", -10, 0)
           local who = g[1]
           wb:SetScript("OnClick", function()
@@ -1245,6 +1295,14 @@ function UI.CreateRecipeBrowser(parent)
       y = y - 6
       box:SetPoint("TOPLEFT", 0, top); box:SetSize(400, top - y)
     end
+    -- an own character in the guild is listed once, with your characters
+    if alts and guild then
+      local own, rest = {}, {}
+      for _, a in ipairs(alts) do own[a[1]] = true end
+      for _, g in ipairs(guild) do if not own[g[1]] then rest[#rest + 1] = g end end
+      guild = rest[1] and rest or nil
+    end
+    knowers(L["Your characters who know it"], alts, "|cfff29952", false, true)
     knowers(L["Guild members who know it"], guild, "|cff59ff73", true)
     knowers(L["Other OneForAll users online who know it"], others or {}, "|cff5ab3ff", false)
 
@@ -1277,6 +1335,7 @@ function UI.CreateRecipeBrowser(parent)
           for _, n in ipairs(src.d) do npcRow(n, ry, b); ry = ry - 24 end
           ry = ry - 6
         end
+        if src.wd and not src.d then sub(L["World drop"]); ry = ry - 4 end
         if src.qs then
           sub(L["Quest reward"])
           for _, q in ipairs(src.qs) do local qt = dtext("GameFontHighlightSmall", 370, b); qt:SetPoint("TOPLEFT", 14, ry); qt:SetText(q[2]); ry = ry - 18 end
@@ -1303,7 +1362,7 @@ function UI.CreateRecipeBrowser(parent)
           local t = dtext("GameFontHighlightSmall", 370, b); t:SetPoint("TOPLEFT", 14, ry)
           t:SetText(L["Reputation"] .. ": " .. rt); ry = ry - 18
         end
-        if not (src.v or src.d or src.qs or src.o or src.ci or src.fish or src.t or src.mk or rt) then
+        if not (src.v or src.d or src.wd or src.qs or src.o or src.ci or src.fish or src.t or src.mk or rt) then
           local t = dtext("GameFontDisableSmall", 370, b); t:SetPoint("TOPLEFT", 12, ry)
           t:SetText(r.fav and L["Bought with Merchant's Favor - see the Favor pages."] or L["Where this recipe comes from is not known yet."]); ry = ry - 18
         end
@@ -1328,11 +1387,12 @@ function UI.CreateRecipeBrowser(parent)
     b.lvl = FLT.NewFS(b, nil, "OVERLAY", "GameFontHighlightSmall"); b.lvl:SetPoint("RIGHT", -6, 0); b.lvl:SetJustifyH("RIGHT")
     -- character level needed to use the crafted item ("L51"), left of the checks
     b.req = FLT.NewFS(b, nil, "OVERLAY", "GameFontDisableSmall"); b.req:SetPoint("RIGHT", -84, 0); b.req:SetJustifyH("RIGHT")
-    -- three check columns side by side: yellow = you, green = guild, blue = other players
+    -- three check columns side by side: yellow = you, orange = your other characters, green = guild (blue = other players, only with the
+    -- channel search, which is off since 6.1.4)
     b.checks = {}
     local K = UI.KNOW_COLORS
     local M = UI.KNOW_MARKS
-    for k, spec in ipairs({{-66, K.me, M.me}, {-50, K.guild, M.guild}, {-34, K.other, M.other}}) do
+    for k, spec in ipairs({{-66, K.me, M.me}, {-50, K.alt, M.alt}, {-34, K.guild, M.guild}, {-82, K.other, M.other}}) do
       local c = UI.Mark(b, 14, spec[3], unpack(spec[2])); c:SetPoint("RIGHT", spec[1], 0); c:Hide()
       b.checks[k] = c
     end
@@ -1382,10 +1442,10 @@ function UI.CreateRecipeBrowser(parent)
       else
         b.req:SetText("")
       end
-      -- yellow = you, green = guild member, blue = other OneForAll user
       b.checks[1]:SetShown(knownT[r.s] and true or false)
-      b.checks[2]:SetShown((FLT.GetGuildRecipeKnowers and FLT.GetGuildRecipeKnowers(prof, r.s)) and true or false)
-      b.checks[3]:SetShown(onlineOthers(prof, r.s) and true or false)
+      b.checks[2]:SetShown(altKnows(prof, r.s))
+      b.checks[3]:SetShown((FLT.GetGuildRecipeKnowers and FLT.GetGuildRecipeKnowers(prof, r.s)) and true or false)
+      b.checks[4]:SetShown(onlineOthers(prof, r.s) and true or false)
       b.card:SetSelected(selected == r)
       b:Show()
     end
@@ -1413,6 +1473,7 @@ function UI.CreateRecipeBrowser(parent)
     sigParts[2] = (recipeBar and recipeBar:IsShown()) and "b" or ""
     if FLT.RecipeSearchState then sigParts[3] = tostring((FLT.RecipeSearchState(prof, r.s))) end -- time and button: updateSearchUI
     for _, rg in ipairs(r.r or {}) do sigParts[#sigParts + 1] = GetItemCount and GetItemCount(rg[1], true) or 0 end
+    for _, g in ipairs(FLT.GetAltRecipeKnowers(prof, r.s) or {}) do sigParts[#sigParts + 1] = "a" .. g[1] .. tostring(g.level) .. tostring(g.skill) end
     addKnowers(FLT.GetGuildRecipeKnowers and FLT.GetGuildRecipeKnowers(prof, r.s))
     addKnowers(FLT.GetOtherRecipeKnowers and FLT.GetOtherRecipeKnowers(prof, r.s))
     return table.concat(sigParts, "|")
@@ -1424,6 +1485,7 @@ function UI.CreateRecipeBrowser(parent)
       self.otherLegend:SetText(L["Other users"] .. " |cff9d9d9d(" .. (on and L["only visible when online"] or L["sharing is off"]) .. ")|r")
     end
     if not prof then return end
+    altList = nil -- read anew
     local list = recipesFor(prof)
     local p = profDB(prof)
     local skill = p.skill
@@ -1453,6 +1515,7 @@ function UI.CreateRecipeBrowser(parent)
         local mine = p.known[r.s] and true or false
         if kf == "mine" then ok = mine
         elseif kf == "notmine" then ok = not mine
+        elseif kf == "alts" then ok = altKnows(prof, r.s)
         else
           local g = FLT.GuildKnowsRecipe and FLT.GuildKnowsRecipe(prof, r.s) or false
           ok = (kf == "guild" and g) or (kf == "both" and (mine or g))

@@ -143,7 +143,7 @@ function LR.Scan()
   for r = 1, #rg, 2 do for slot = rg[r], rg[r + 1] do
     local kind, id
     if slot <= 180 then kind, id = GetActionInfo(slot) else local ok, k, i = pcall(GetActionInfo, slot); if ok then kind, id = k, i end end
-    local e = kind == "spell" and not FLT.IsSecret(kind, id) and low(slotSpell(slot, id))
+    local e = not FLT.IsSecret(kind, id) and kind == "spell" and low(slotSpell(slot, id))
     if e then e.slots[#e.slots + 1] = slot end
   end end
   local binds, SPELL = clickBindings()

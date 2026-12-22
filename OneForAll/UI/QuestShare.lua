@@ -367,8 +367,10 @@ local function createPopup()
     if testMode then testMode = false; wipe(shareReplies); wipe(candidates) end
   end)
   if popup.TitleBg then popup.TitleBg:SetVertexColor(FLT.SkinC(0.70, 0.48, 0.14, 0.95)) end
-  if type(popup.CloseButton) == "table" and popup.CloseButton.HookScript then
-    popup.CloseButton:HookScript("OnClick", function() dismissedSignature = signature() end)
+  -- the template's own click calls HideUIPanel, which the game refuses to addon windows in combat (CheckProtectedFunctionsAllowed) -
+  -- the popup could not be closed until the fight was over (6.20.0-beta14, Discord thenerdydilo 20.12., jeffrobe 10.12.2026)
+  if type(popup.CloseButton) == "table" and popup.CloseButton.SetScript then
+    popup.CloseButton:SetScript("OnClick", function() dismissedSignature = signature(); popup:Hide() end)
   end
 
   local sub = FLT.NewFS(popup, nil, "OVERLAY", "GameFontHighlightSmall")

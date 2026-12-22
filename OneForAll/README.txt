@@ -74,6 +74,51 @@ and add the file to OneForAll.toc before UI\MainFrame.lua.
 Changelog (newest first)
 ========================
 
+6.20.0 - Recipes of your other characters, Gear Score of players, real flight times
+================================================
+Professions
+- All recipes: your other characters (same server and faction) - a mark of their own in the list, a box "Your characters who know it"
+  with level and skill in the details, and the filter "My alts". Recipe drops in Dungeons & Raids and enchants in the Gear Planner show
+  it too. Ideas: lufyris, koopa3833, pinkpawnrr, rocd0g, ragectl.
+- Characters that share a first name no longer take over or overwrite each other's known recipes. Forgetting a character in the
+  character list removes his recipes too.
+- Merchant's Favor: Enchant Boots - Speed, Prefect's Waistguard and the three blacksmith hammers were missing in the lists (their price
+  is not known yet: "?"). The Skill-Up Helper no longer plans them, or five other Favor recipes, as a purchase for gold.
+
+Tooltips of players
+- New: "Gear Score of players" (Quality of Life > Tooltips > Units, on by default) - the Gear Score and average item level of the player
+  under your mouse. The game is asked for the gear when you point at a player, so the line comes a moment later; within inspect
+  range, out of combat.
+- New: "Spec of players" (same place, on by default) - his talent spec, e.g. "Balance (37/0/13)".
+
+Quality of Life
+- Bags full helper: new list "Destroy first" (Tools > Bags full helper) - items on it are suggested before anything else, also without a
+  sell price, for example Soul Shards. The arrows only go through items that are worth destroying for the loot. Idea: tolkienphile.
+- Flight times: a route shows the real time of your last flight. Before, a time that was much too short was never corrected, and routes
+  over several flight masters could make all others too short; the learned correction starts anew once. Landing early with the game's own
+  "Request Stop" button no longer counts as the time of the whole route.
+- The upgrade arrow and the gear-set mark also show in EllesmereUI Bags (bags, reagent bag and bank). Thanks to pethrax.
+
+Library Books
+- The reward window shows the fourth tier - 35 books, requires level 50 - with its three rewards; they are in the Gear Planner too.
+
+Fixes
+- Auction house: the OFA tab is there for everyone again. Since 6.19.0 it was hidden whenever the game saw a controller.
+- Buff reminder: the card goes away when you cast the group version of a watched buff (Prayer of Fortitude, Gift of the Wild, Arcane
+  Brilliance, Greater Blessings) where the game hides your buffs from addons, like in raids. Such a buff cast on another player,
+  raid group or class no longer counts as your own.
+- Buff reminder: the Well Fed card finds the food in your bags right after logging in.
+- Bags full helper: pieces of your OneForAll gear sets are never suggested.
+- Quest share popup: its X closes it in combat too.
+- Class trainer window: spells no trainer teaches are gone - Teleport: Dalaran and the highest ranks from the Ahn'Qiraj books.
+- Gear Planner: Ice Barbed Spear, Bloodseeker and Wand of Biting Cold from level 58, not 51. A quest reward never shows before the
+  quests that lead to it can be taken.
+- Pattern: Raptor Hide Belt and Raptor Hide Harness are world drops, no vendor sells them. Crystal and Imbued Vials no longer at trade
+  goods vendors, Rune Thread no longer at Daniel Bartlett.
+
+Data
+- Quest data and BiS lists updated.
+
 6.19.1
 - Run Tracker: no more error "attempt to compare local 't' (a secret string value)" inside a dungeon (6.19.0 raised it once for
   every boss whose name the game had not shown yet).

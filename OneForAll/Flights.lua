@@ -17,6 +17,8 @@ local function on() return Q and Q.Get and Q.Get("flightTimes") end
 local function db()
   if type(OneForAllDB) ~= "table" then return nil end
   OneForAllDB.flightTimes = OneForAllDB.flightTimes or {}
+  -- 6.20.0-beta10: the correction factor learned before could be bent by flights cut short (see landed): start it anew once
+  if OneForAllDB.flightFactorV ~= 2 then OneForAllDB.flightFactorV = 2; OneForAllDB.flightFactor = nil end
   return OneForAllDB
 end
 
@@ -115,6 +117,7 @@ local function onTake(i)
   local from, to = cur and nodeName(cur), nodeName(i)
   if not (from and to) then return end
   local est, about, raw = timeTo(i)
+  raw = raw or dataTime(i, from, to) -- (a measured route: the path time is the check of the new measurement, see landed)
   picked = { from = from, to = to, d = cur and dist(cur, i), est = est, about = about, raw = raw, stops = routeStops(i) }
 end
 if hooksecurefunc and TakeTaxiNode then hooksecurefunc("TakeTaxiNode", function(i) FLT.SafeCall("Flights", onTake, i) end) end
@@ -134,14 +137,23 @@ local function nextStop(f, t)
     if st.at * f.est > t then return st, st.at * f.est - t end
   end
 end
-local function requestStop()
-  if not (flight and TaxiRequestEarlyLanding) then return end
-  TaxiRequestEarlyLanding()
+-- "Request stop" was pressed - our button or the game's own (6.20.0-beta11: its button was not noticed, the short flight was
+-- kept as the time of the whole route and bent the correction factor)
+local function stopRequested()
+  if not flight or flight.landAt then return end
   flight.noKeep = true -- a flight cut short is not a measured time for its route
   local st = nextStop(flight, (GetTime and GetTime() or 0) - flight.start)
   flight.landAt = st and st.name or true
   flight.landT = st and st.at * flight.est -- the time left counts to that stop
   if bar and bar.stop.SetLook then bar.stop:SetLook(false); bar.stop:Disable() end
+end
+local function requestStop()
+  if not (flight and TaxiRequestEarlyLanding) then return end
+  TaxiRequestEarlyLanding()
+  stopRequested()
+end
+if hooksecurefunc and TaxiRequestEarlyLanding then
+  hooksecurefunc("TaxiRequestEarlyLanding", function() FLT.SafeCall("Flights", stopRequested) end)
 end
 local function makeBar()
   local UI = FLT.UI
@@ -253,12 +265,16 @@ local function landed()
   local t = (GetTime and GetTime() or 0) - f.start
   local d = db()
   if not d or t < 5 or f.noKeep then return end
-  -- a flight far off its estimate was cut short or broke off (e.g. a disconnect): not kept
-  if f.est and not f.about and (t < f.est * 0.6 or t > f.est * 1.6) then return end
-  local key = f.from .. ">" .. f.to
-  local old = d.flightTimes[key]
-  d.flightTimes[key] = old and (old * 0.5 + t * 0.5) or t
-  if f.raw and f.raw > 0 then -- how far the path data is off (taxi speed, stops): corrects the other routes
+  -- far too short = cut short or broken off (e.g. a disconnect): not kept. Checked against the path data; the time kept so far
+  -- counts only without them - a wrong one must not throw the real time away (6.20.0-beta11)
+  local ref = f.raw or (not f.about and f.est)
+  if ref and t < ref * 0.6 then return end
+  -- always the real time of the last flight (user 21.12.2026: "wieso nehmen wir nicht immer die tatsaechliche Zeit"; until
+  -- 6.20.0-beta10 the mean of old and new, so a wrong time took many flights to go away)
+  d.flightTimes[f.from .. ">" .. f.to] = t
+  -- how far the path data is off (taxi speed): corrects the other routes. Only direct flights count (6.20.0-beta10): over
+  -- several flight masters the way flown is not the sum of the legs
+  if f.raw and f.raw > 0 and not f.stops then
     local k = t / f.raw
     if k > 0.6 and k < 1.6 then d.flightFactor = d.flightFactor and (d.flightFactor * 0.8 + k * 0.2) or k end
   end
@@ -292,7 +308,11 @@ local function takeOff()
       local off = (UnitOnTaxi and not UnitOnTaxi("player"))
         or (f.fast and type(speed) == "number" and speed < 20)
       if off then FLT.SafeCall("Flights", landed)
-      elseif f.est and t > f.est + 15 then f.noKeep = true; FLT.SafeCall("Flights", landed) -- landing not seen: not kept
+      -- landing not seen: not kept. Only when the speed cannot tell (6.20.0-beta10, Discord Yinkzs 21.12.2026: "it doesn't matter
+      -- how much you fly a path" - an estimate more than 15 s too short was closed here on every flight and so never learned):
+      -- still at taxi speed = still flying, the real time is measured; far past any sensible time it ends anyway.
+      elseif f.est and t > f.est + 15 and (not (f.fast and type(speed) == "number" and speed >= 20) or t > math.max(f.est * 3 + 120, 900)) then
+        f.noKeep = true; FLT.SafeCall("Flights", landed)
       else paint() end
     end)
   end
