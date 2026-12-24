@@ -16,9 +16,8 @@ local openDropDown -- below
 -- Kept for all versions of a minor line (5.7.0 ... 5.7.x); emptied when the next minor line
 -- (5.8.0) starts (TODO.md "Neu-Markierungen").
 local NEW_TAGS = { -- option key = version; since 6.3.0 (user 27.11.2026) a mark lives for one version (and its hotfixes) only
-  tipGearScore = "6.20.0", -- Gear Score of players in their tooltip (beta2)
-  tipSpec = "6.20.0", -- spec of players in their tooltip (beta4)
-  bagsFirst = "6.20.0", -- Bags full helper: "Destroy first" list (beta12)
+  gsNearby = "6.21.0", -- Read players around you (beta1)
+  lmRecipes = "6.21.0", recipeAlert = "6.21.0", hiddenQuests = "6.21.0", wishClean = "6.21.0", tipPetTeach = "6.21.0", fishWarn = "6.21.0", growlWarn = "6.21.0", -- (beta2)
 }
 -- placed left of the checkbox (or of the label when there is none), user 16.10.
 local function newTag(parent, anchor, key, dx)
@@ -616,6 +615,7 @@ local function createQoLPanel(parent)
   check(g, N"Auto loot", N"The game's own Auto Loot setting.", N"Same as Options > Controls > Auto Loot.", nil, nil,
     function() return Q.GetCVarSwitch("autoLoot") end, function(v) Q.SetCVarSwitch("autoLoot", v) end)
   check(g, N"Quicker loot", N"Takes everything at once when the game auto loots.", N"Instead of item by item.", "quickLoot")
+  check(g, N"Clean up the wishlist", N"Takes an item off your wishlist as soon as you have it.", N"With a chat line. What you already had when you logged in or starred it stays on the list.", "wishClean")
   g = group(c, N"Merchants")
   check(g, N"Auto repair", N"Repairs all gear at merchants that can repair.", nil, "autoRepair")
   -- 6.5.0 (Discord .sacco 13 votes, joncold 7 votes): buys what is missing of this character's list
@@ -960,9 +960,11 @@ local function createQoLPanel(parent)
   g = group(c, N"Units")
   check(g, N"Target of players", N"Shows who a player or NPC under your mouse is targeting.", N"\"You\" when it is you.", "unitTarget")
   -- 6.20.0-beta2 (user 20.12.2026: "Gearscore im tooltip bei Spielern"): on by default since beta3 (user: "an")
-  check(g, N"Gear Score of players", N"Shows the Gear Score and average item level of the player under your mouse, e.g. \"Gear Score: 502 - iLvl 43\".", N"The game only tells another player's gear when it is asked for, so the line appears a moment after you point at the player. Works within inspect range and out of combat; a player you looked at in the last ten minutes shows at once.", "tipGearScore")
+  check(g, N"Gear Score of players", N"Shows the Gear Score and average item level of the player under your mouse, e.g. \"Gear Score: 502 - iLvl 43\".", N"The game only tells another player's gear when it is asked for (within inspect range and out of combat), so a new player's line appears a moment after you point at him. Players you met before show their last known score at once, and it is brought up to date.", "tipGearScore")
+  check(g, N"Read players around you", N"Learns the Gear Score and spec of players near you before you point at them.", N"One player every few seconds, out of combat: your group and players whose nameplate shows. Off: only the player under your mouse.", "gsNearby", 24)
   -- 6.20.0-beta4 (user 20.12.2026: "auch optional mit schalter der spec"): on (user 22.12.2026)
   check(g, N"Spec of players", N"Shows the talent spec of the player under your mouse, e.g. \"Balance (37/0/13)\".", N"Uses the same request as the Gear Score: the line appears a moment after you point at the player, within inspect range and out of combat.", "tipSpec")
+  check(g, N"Pet abilities on beasts (Hunter)", N"What a wild beast can teach your pets, in its tooltip.", N"Green: a rank you have not learned yet. Grey: you know it. Open Beast Training once, so OneForAll knows your ranks.", "tipPetTeach")
   check(g, N"Quests on NPCs", N"Quests you can take (!) or turn in (?) at the NPC under your mouse.", N"The same quests as the quest icons on the world map: for your level, side, race and class, pre-quests done. Off while Questie is loaded (it shows its own).", "npcQuestTip")
 
   -- SOCIAL
@@ -1040,6 +1042,7 @@ local function createQoLPanel(parent)
     { N"Zone transitions", N"A signpost where a road leads into the next zone.", N"The tooltip names the other zone; a click shows it on the map. Places from the addon Carbonite (GPL).", "lmTransitions" }, 24)
   check2(g, { N"Library Books", N"A book icon where each Library Book you still need lies.", N"Books in your bags or bank, turned in or marked by you are not shown. Click a book to see it in the Library Books tab.", "mapBooks" },
     { N"Skyborne: Ley Lines & Convergences", N"For Skyborne: where to charge your racial for an hour.", N"High Order (Alliance) see the Ley Lines for Read Leyline (Attuned: 100% regeneration for 1 hour), Windshapers (Horde) the Elemental Convergences for Skysight (Charged: 30% movement speed for 1 hour). On by default for Skyborne; other races see the spots of their faction when they switch it on. Locations from the addon \"Skyborne Leyline & Convergence Marker\" by tr0tsky.", "lmSkyborne" }, 24)
+  check(g, N"Vendors with recipes you lack", N"A scroll icon where a vendor sells a recipe you do not know yet.", N"For your own professions: open each profession window once, so OneForAll knows what you can already make. Pale icon: your skill or reputation is still too low for all of them. Recipes for Merchant's Favor are not included.", "lmRecipes", 24)
   g = group(c, N"Quests")
   check(g, N"Quest icons", N"A yellow ! at quest givers with quests for your level, a ? where you turn in finished quests.", N"Only quests you can take now: your level (no grey ones, none too high), your side and class, pre-quests done. Hover an icon for the quests and their levels. Hidden while Questie is loaded, it shows its own. Quest data from QuestieDB (GPL); the new Forever zones are not in it yet.", "mapQuests")
   -- 6.1.9 (user 07.11.: our ? lay over the game's own one): the ! and the ? each on their own
@@ -1048,6 +1051,12 @@ local function createQoLPanel(parent)
   check(g, N"Also on the continent map", N"The quest icons also when you zoom out of a zone.", N"All zones of the continent at once, a little smaller, without the routes of walking quest givers. Needs \"Quest icons\".", "mapQuestsContinent", 24)
   check(g, N"Low level quests (grey)", N"Also a grey ! for quests that are grey for you.", N"They give little or no experience. Needs \"Quest icons\".", "mapQuestsGrey", 24)
   check(g, N"Hide walking routes", N"No yellow lines where quest givers walk around.", N"The icon of a walking quest giver stays; it shows where the giver is in the quest data. Needs \"Quest icons\".", "mapQuestNoRoutes", 24)
+  do -- the quests hidden with Shift + right-click on the map (6.21.0-beta2)
+    local r = row(g, N"Hidden quest icons", N"Shift + right-click a yellow ! on the world map to hide it.", N"Kept for each character. \"Show again\" brings all hidden quest icons back.", 24)
+    local b = button(r, N"Show again", 100, nil, function(self) if FLT.MapQuests then FLT.MapQuests.ShowHidden() end; self:SetEnabled(false); self:SetLook(false) end)
+    if newTag(r, r.label, "hiddenQuests") then g.cat.new = true end
+    refreshers[#refreshers + 1] = function() local on = FLT.MapQuests and FLT.MapQuests.HiddenCount() > 0 or false; b:SetLook(on); b:SetEnabled(on) end
+  end
   g = group(c, N"Map button")
   check(g, N"OneForAll button on the map", N"A logo at the top left of the world map with all these switches.", N"Click it for a quick list: Map Landmarks and its parts, Remove Fog and the dungeon map. It sits below other addons' buttons there (RareScanner ...).", "mapButton")
   g = group(c, N"Exploration")
@@ -1329,6 +1338,8 @@ local function createQoLPanel(parent)
   end
   g = group(c, N"Popups")
   check(g, N"Durability warning", N"Warns when your gear drops to 20% durability.", nil, "durability")
+  check(g, N"Fishing pole in combat", N"Warns when you fight with a fishing pole in your hand.", N"Not while you are fishing: no warning in the first minute after your last cast.", "fishWarn")
+  check(g, N"Growl reminder (Hunter)", N"Reminds you to switch your pet's Growl off in dungeons and on again afterwards.", N"Only in a group, once when Growl is on in there, and once afterwards when it is still off. OneForAll can not switch it for you.", "growlWarn")
   -- 6.9.0-beta7 (Discord _emmie / tarballqc, 16 votes)
   do
     local r = check(g, N"Profession cooldown alert", N"Tells you when a profession cooldown of one of your characters is ready.", N"A chat line and a message in the middle of the screen, once per cooldown: when it gets ready while you play, and after login for the ones that got ready while you were away (transmutes, Mooncloth, Salt Shaker ...). The cooldowns are noted when a character crafts one or logs in.", "profCdAlert")
@@ -1344,6 +1355,7 @@ local function createQoLPanel(parent)
   -- 6.18.0-beta5 (user 16.12.2026): popup (as before 6.14.0) or chat line
   check(g, N"As a popup", N"Shows a popup with Open Map, Dismiss and Snooze 30 min instead of the chat line.", nil, "bookAlertPopup", 24)
   check(g, N"Not while flying", N"No book alert while you are on a flight path or flying mount.", nil, "bookAlertNoFlying", 24)
+  check(g, N"Recipe vendor nearby", N"A chat line when a vendor close to you sells a recipe you can learn now.", N"Once per vendor and session. For your own professions: open each profession window once, so OneForAll knows what you can already make.", "recipeAlert")
   check(g, N"Boat and zeppelin timer", N"A small window with the times while you stand at a ship dock or zeppelin tower.", N"Shows when the boat, zeppelin or airship of that dock arrives and leaves, counting down. It appears by itself near the dock and goes when you walk away; drag it where you like. The times are estimates from the server clock.", "dockTimer")
   check(g, N"Pet ability alerts (Hunter)", N"Popup when a beast nearby teaches a higher ability rank your pets can learn.", nil, nil, nil,
     function() return FLT.IsPetTeachAlertsEnabled and FLT:IsPetTeachAlertsEnabled() and true or false end,

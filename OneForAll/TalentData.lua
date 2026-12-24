@@ -1,13 +1,13 @@
 local _, FLT = ...
 
 -- WoW Forever talent layouts (tree, row, column, max ranks, prerequisite).
--- Source: talentsforever.com exports (CC BY 4.0), beta build 1.60.1.70755, generated 2026-12-12
+-- Source: talentsforever.com exports (CC BY 4.0), beta build 1.60.1.70755, generated 2026-12-21
 -- (tools/talent-gen/talents.py, cross-checked with the wowtbc.gg calculator).
 -- The planner matches these entries to the live client talents by name; the
 -- client still provides icons, tooltips and node IDs.
 -- To update after a patch, only this file needs to change.
 -- Entry format: { tree, row, col, maxRanks, "Name", "Prerequisite name" or nil }
-FLT.TALENT_DATA_BUILD = "1.60.1.70755 (2026-12-12)"
+FLT.TALENT_DATA_BUILD = "1.60.1.70755 (2026-12-21)"
 
 FLT.TALENT_DATA = {
   [1] = { token="WARRIOR", name="Warrior", trees={"Arms", "Fury", "Protection"}, talents={
@@ -48,7 +48,7 @@ FLT.TALENT_DATA = {
     {2,7,2,1,"Bloodthirst","Death Wish"},
     {3,1,1,2,"Improved Bloodrage"},
     {3,1,2,5,"Shield Specialization"},
-    {3,1,3,5,"Iron Will"},
+    {3,1,3,3,"Iron Will"},
     {3,2,1,5,"Anticipation"},
     {3,2,3,3,"Improved Revenge"},
     {3,2,4,3,"Improved Thunder Clap"},

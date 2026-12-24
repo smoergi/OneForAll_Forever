@@ -23,6 +23,7 @@ local ROWS = {
   { key = "lmTransport", label = N"Zeppelins, ships & tram", sub = true },
   { key = "lmTransitions", label = N"Zone transitions", sub = true },
   { key = "mapBooks", label = N"Library Books", sub = true },
+  { key = "lmRecipes", label = N"Vendors with recipes you lack", sub = true, new = "6.21.0" },
   { key = "lmSkyborne", label = N"Skyborne: Ley Lines & Convergences", sub = true },
   { key = "mapQuests", label = N"Quest icons (! and ?)" },
   { key = "mapQuestGivers", label = N"Quest givers (!)", sub = true, parent = "mapQuests" }, -- 6.1.9 (user 07.11.)
@@ -30,6 +31,11 @@ local ROWS = {
   { key = "mapQuestsContinent", label = N"Also on the continent map", sub = true, parent = "mapQuests" },
   { key = "mapQuestNoRoutes", label = N"Hide walking routes", sub = true, parent = "mapQuests" }, -- 6.2.12-beta5
   { key = "mapQuestsGrey", label = N"Low level quests (grey)", sub = true, parent = "mapQuests" }, -- 6.2.12-beta15
+  -- the quests hidden with Shift + right-click: ticked = some are hidden, a click shows them all again (6.21.0-beta2)
+  { key = "hiddenQuests", label = N"Hidden quest icons", sub = true, parent = "mapQuests", new = "6.21.0",
+    count = function() return FLT.MapQuests and FLT.MapQuests.HiddenCount() or 0 end,
+    get = function() return FLT.MapQuests and FLT.MapQuests.HiddenCount() > 0 end,
+    set = function(v) if not v and FLT.MapQuests then FLT.MapQuests.ShowHidden() end end },
   { key = "guildMap", label = N"Guild members" }, -- 6.2.2 (user 09.11.: a switch for it on the map)
   { key = "mapFog", label = N"Remove Fog" },
   { key = "mapFade", label = N"See-through map while moving" }, -- 6.17.0-beta28 (user 15.12.2026 "ja dann mach rein")
@@ -63,6 +69,10 @@ local function paintMenu()
     row.check:SetShown(value(row.r))
     -- the parts only work with their main switch on (Map Landmarks, or Quest icons for the continent switch)
     local dim = row.r.sub and not (row.r.parent and Q().Get(row.r.parent) or (not row.r.parent and landmarks))
+    if row.r.count then
+      local n = row.r.count()
+      row.text:SetText(L[row.r.label] .. (n > 0 and (" (" .. n .. ")") or "")); dim = dim or n == 0
+    end
     row.text:SetTextColor(dim and 0.5 or 0.92, dim and 0.5 or 0.90, dim and 0.5 or 0.84)
   end
   local fogOn = Q().Get("mapFog") and true or false
@@ -105,7 +115,7 @@ local function buildMenu()
     row.text = FLT.NewFS(row, nil, "OVERLAY", "GameFontHighlight")
     if r.sub then local font, _, flags = row.text:GetFont(); if font then row.text:SetFont(font, 11, flags) end end -- beta16 small font was too small (user 01.11.)
     row.text:SetPoint("LEFT", box, "RIGHT", 4, 0); row.text:SetText(L[r.label])
-    w = math.max(w, x + 18 + (row.text:GetStringWidth() or 150) + 14 + (r.new and 12 or 0))
+    w = math.max(w, x + 18 + (row.text:GetStringWidth() or 150) + 14 + (r.new and 12 or 0) + (r.count and 26 or 0))
     if r.new and FLT.UI.NewMark then -- yellow "!" for one release (CLAUDE.md "New" marks)
       local m = FLT.UI.NewMark(row, string.format(L["New in OneForAll %s."], r.new)); m:SetPoint("LEFT", row.text, "RIGHT", 3, 0)
     end

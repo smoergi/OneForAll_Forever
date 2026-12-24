@@ -424,7 +424,7 @@ function FLT:CheckNearbyBooks()
     local distance
     -- (6.12.0-beta12: the zone first - only the few books of this zone get their state looked up)
     local mapID = book.x and book.y and self:FindMapID(book.zone)
-    if mapID and within[mapID] and self:GetBookState(book) == "missing" then
+    if mapID and within[mapID] and book.status ~= "not-in-forever" and self:GetBookState(book) == "missing" then
       do
         local p = playerAt[mapID]
         if p == nil then

@@ -51,6 +51,8 @@ local NEWS_AUTO = true -- set true (and a new NEWS_ID) for the next release with
 -- shown automatically (NEWS_ID stays "6.17.0").
 -- 6.20.0 (user 22.12.2026: recipes of your alts, Gear Score and spec in the tooltip, flight times + auction house tab; popup "Nein, kein
 -- Popup"): NOT shown automatically (NEWS_ID stays "6.17.0"). The block of 6.10.0 dropped out (10 blocks).
+-- 6.21.0 (user 24.12.2026: All bosses, vendors with recipes, the new options; popup "Nein"): NOT shown automatically (NEWS_ID stays
+-- "6.17.0"). The block of 6.11.0 dropped out.
 local NEWS_ID = "6.17.0"
 
 -- images (optional): pictures in a row under the lines, each { tex, shown width, shown height, texcoord right,
@@ -62,6 +64,24 @@ local NEWS_ID = "6.17.0"
 -- its block { ver, entries } on top and drops the eleventh; the older blocks stay as they are (their buttons must still lead somewhere -
 -- take a button out of an old block when its page is gone). The popup opens the newest block; the drop-down in its head shows the others.
 local NEWS = {
+ { ver = "6.21.0", entries = {
+  { icon = "Interface\\Icons\\INV_Misc_Bag_10", title = N"All bosses: the whole loot of a dungeon", tab = "dungeons", button = N"Open Dungeons",
+    lines = {
+      N"|cff7fd4ffAll bosses|r - the new row above the first boss lists the loot of the whole dungeon, with its boss, the change in % and the drop chance.",
+      N"|cff7fd4ffBest first|r - your wishlist comes first, then the biggest upgrades. \"Only upgrades\" hides the rest.",
+    } },
+  { icon = "Interface\\Icons\\INV_Scroll_03", title = N"Vendors with recipes you lack", tab = "qol", qol = "map", button = N"Open Quality of Life",
+    lines = {
+      N"|cff7fd4ffWorld map|r - a scroll icon shows where a vendor sells a recipe your professions do not know yet.",
+      N"|cff7fd4ffNearby|r - a chat line when you come close to one with something you can learn now. Both are off: World Map and Popups & Alerts in Quality of Life.",
+    } },
+  { icon = "Interface\\Icons\\INV_Misc_Gear_01", title = N"New helpers in Quality of Life", tab = "qol", button = N"Open Quality of Life",
+    lines = {
+      N"|cff7fd4ffQuest icons|r - Shift + right-click a yellow ! on the world map to hide it.",
+      N"|cff7fd4ffWishlist|r - an item leaves your wishlist as soon as you have it. This is on; switch it off with \"Clean up the wishlist\".",
+      N"|cff7fd4ffMore|r - a warning when you fight with your fishing pole; for hunters, what a beast can teach in its tooltip and a Growl reminder. These are off.",
+    } },
+ } },
  { ver = "6.20.0", entries = {
   { icon = "Interface\\Icons\\INV_Misc_Book_09", title = N"Recipes of your other characters", tab = "professions", button = N"Open Professions",
     lines = {
@@ -195,14 +215,6 @@ local NEWS = {
   { icon = "Interface\\Icons\\INV_Misc_Note_01", title = N"Too many of these windows?",
     lines = {
       N"Settings > Window: switch off \"Show after updates\" and this window no longer opens by itself after an update. The Noteworthy changes button and /ofa news still show it.",
-    } },
- } },
- { ver = "6.11.0", entries = {
-  { icon = "Interface\\Icons\\INV_Chest_Chain_04", title = N"Gear Sets", tab = "armory", gearsets = true, button = N"Open Gear Sets",
-    lines = {
-      N"Armory > Gear Sets: build your own gear sets - a name, an icon and one spec per set - and put one on with a click. A slot you leave empty stays empty.",
-      N"Item tooltips and the arrows in your bags compare with the set of each spec: green for the spec you play, blue for another spec's set. A yellow shield marks bag items that belong to a set.",
-      N"Switch sets on the info bar (element \"Gear Sets\") or with a macro: /ofa set <name>.",
     } },
  } },
 }

@@ -75,6 +75,7 @@ local function isUpgrade(id, nowOnly, link)
   if FLT.GearValue.OtherUp and FLT.GearValue.OtherUp(id, link) then return true, lighter and "ybot" or "both" end
   return true, lighter
 end
+GM.On, GM.IsUpgrade = on, isUpgrade -- (UI/AllBossLoot.lua sorts by them)
 local ARROW = { spec = "icon_arrow_up_blue", both = "icon_arrow_up_both", ybot = "icon_arrow_up_yellow_both" }
 local function arrowFile(lighter) return ARROW[lighter] or (lighter and "icon_arrow_up_yellow") or "icon_arrow_up" end
 -- sets a mark's arrow picture; the two-arrow pictures are twice as wide (h = the mark's height)
@@ -109,6 +110,7 @@ local waiting, waitFrame = {}, nil -- [itemID] = { icon, ... }
 function GM.IconArrow(icon, id)
   local row = icon and id and icon:GetParent()
   if not row then return end
+  icon.ofaID = id -- (a row used again for another item: a late answer for the old one is ignored)
   local up, lighter = isUpgrade(id)
   if not up and on() and C_Item and C_Item.IsItemDataCachedByID and not C_Item.IsItemDataCachedByID(id) then
     if not waitFrame then
@@ -117,7 +119,7 @@ function GM.IconArrow(icon, id)
         local list = got and waiting[got]
         if not list then return end
         waiting[got] = nil
-        if ok then for _, ic in ipairs(list) do if ic:IsVisible() then GM.IconArrow(ic, got) end end end
+        if ok then for _, ic in ipairs(list) do if ic.ofaID == got and ic:IsVisible() then GM.IconArrow(ic, got) end end end
         if not next(waiting) then self:UnregisterEvent("GET_ITEM_INFO_RECEIVED") end
       end)
     end

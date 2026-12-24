@@ -1037,7 +1037,8 @@ function UI.CreateGearPlanner(parent)
         afterWeights(); f.loadModel()
         return
       end
-      if GV.SetBase and baseName and k ~= "edit" then GV.SetBase(nil); f.loadModel() end -- (any other pick compares with the worn gear again)
+      -- (gearBase, not baseName: a base that rests because of the spec would come back with this pick, 6.21.0-beta4)
+      if GV.SetBase and type(OneForAllCharDB) == "table" and OneForAllCharDB.gearBase and not Who.key and (k ~= "edit" or not baseName) then GV.SetBase(nil); f.loadModel() end -- (any other pick compares with the worn gear again)
       if k == "edit" then
         if cur > 0 then GV.SetSpec("custom") else GV.NewProfile() end
         afterWeights()
@@ -1085,7 +1086,9 @@ function UI.CreateGearPlanner(parent)
   local altNote = FLT.NewFS(altBox, nil, "OVERLAY", "GameFontHighlightSmall"); altNote:SetPoint("TOP", altIcon, "BOTTOM", 0, -12)
   altNote:SetWidth(200); altNote:SetJustifyH("CENTER"); altNote:SetTextColor(FLT.TextC(0.75, 0.73, 0.68))
   local gsLabel -- the Gear Score line (below): of the character shown
+  local shownBase -- the gear set the model was loaded for (GV.Base)
   local function loadModel()
+    shownBase = FLT.GearValue and FLT.GearValue.Base and FLT.GearValue.Base() or nil
     local d = Who.Data and Who.Data()
     if gsLabel then gsLabel.Refresh() end
     -- the model is only made see-through (beta6: shown again after being hidden it stayed empty)
@@ -2664,6 +2667,19 @@ function UI.CreateGearPlanner(parent)
     end)
   end
   function f.SelectTab(k) local b = tabs[k]; if b and b:GetScript("OnClick") then b:GetScript("OnClick")(b) end end
+  -- the gear set planned for was dropped or changed elsewhere (a set put on, a spec picked in the info bar, 6.21.0-beta4): a moment
+  -- later, once per change - the planner's own picks have loaded the model by then
+  if FLT.GearValue and FLT.GearValue.OnSets and C_Timer and C_Timer.After then
+    local waiting
+    FLT.GearValue.OnSets(function()
+      if waiting or not f:IsVisible() then return end
+      waiting = true
+      C_Timer.After(0, function()
+        waiting = nil
+        if f:IsVisible() and (FLT.GearValue.Base() or nil) ~= shownBase then f:Refresh(true) end
+      end)
+    end)
+  end
   function f:Refresh(gearChanged, itemsOnly)
     refreshSlots()
     if gearChanged then loadModel() end

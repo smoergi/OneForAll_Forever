@@ -1156,13 +1156,19 @@ local function hideTargets(from)
   for i = from or 1, #targets do local t = targets[i]; if t:IsShown() then t:Hide() end; t.bb = nil end
 end
 -- after a fight: put them in place (or away when the tracker closed meanwhile)
+local marksLate -- the marks should have closed during the fight
 local function needRegen()
   if regen then return end
   regen = CreateFrame("Frame")
   regen:SetScript("OnEvent", function()
+    if marksLate and markPop and not inCombat() then marksLate = nil; markPop:Hide() end
     if frame and frame:IsShown() then if RT.Paint then RT.Paint() end else hideTargets() end
   end)
   pcall(regen.RegisterEvent, regen, "PLAYER_REGEN_ENABLED")
+end
+local function closeMarks() -- (a secure frame: in combat it waits for the end of the fight)
+  if not markPop then return end
+  if inCombat() then marksLate = true; needRegen() else markPop:Hide() end
 end
 local function syncTargets(d, c)
   if inCombat() then return end
@@ -1535,7 +1541,7 @@ local function build()
     hideTargets() -- in combat they stay until the fight ends (PLAYER_REGEN_ENABLED)
     if ticker then ticker:Cancel(); ticker = nil end
     if lootPop then lootPop:Hide() end
-    if markPop then markPop:Hide() end
+    -- (not markPop here: a secure frame, blocked in combat - hideTargets takes it, 6.21.0-beta4, Discord gnumsploitz)
     if frame.opPop then frame.opPop:Hide() end
   end)
 end
@@ -1991,7 +1997,7 @@ function RT.EndTest()
   if not RT.testRun then return end
   RT.testRun, RT.active, testIdx, RT.closed = nil, testPrev, nil, nil
   if lootPop then lootPop:Hide() end
-  if markPop then markPop:Hide() end
+  closeMarks()
   if RT.active then buildNames(RT.active) end
   marksFor = nil
   if FLT.LootRolls and FLT.LootRolls.TestMode then FLT.LootRolls.TestMode() end
@@ -2018,7 +2024,7 @@ function RT.Test()
   RT.testRun = { key = real.key, t0 = now() - 229, last = now(), open = true, xp = 1466, gold = 3535, deaths = 0, trash = 12,
     kills = { [bosses[1] and bosses[1].name or ""] = 61 }, loot = {} }
   if lootPop then lootPop:Hide() end
-  if markPop then markPop:Hide() end
+  closeMarks()
   buildNames(RT.active)
   marksFor = nil
   RT.Show()

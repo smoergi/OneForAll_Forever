@@ -4,6 +4,7 @@ local L = FLT.L or setmetatable({}, { __index = function(_, k) return k end }) -
 -- Quest icons on the world map (6.0.2, user 01.11.; wish from Discord, "like Questie"): a yellow "!" at quest givers
 -- with a quest you can take now - only quests for your level (not grey, not too high), your side, race and class,
 -- pre-quests done, not done or in the log yet - and a yellow "?" where a finished quest from your log is turned in.
+-- Shift + right-click on a "!" hides its quests for this character (6.21.0-beta2, Discord piffx, 7 votes; OneForAllCharDB.hiddenQuests).
 -- Tooltip only (giver, quests with their level and the levels in which they can be taken and give experience), no click; a walking giver's route is drawn with it. Data: Data/QuestPins.lua (QuestieDB, GPL-3).
 -- Switch qol.mapQuests (on by default, user 01.11.); hidden while Questie is loaded (it draws its own, user 01.11.).
 -- qol.mapQuestsContinent (6.1.1, user 04.11.): also on the continent map, all zones at once (rect of each zone from
@@ -140,6 +141,11 @@ local function bookOK(id)
   return true
 end
 local function bit(mask, n) return math.floor(mask / 2 ^ (n - 1)) % 2 == 1 end -- masks go past 32 bits (Skyborne)
+
+-- quests this character does not want to see on the map (nil: none)
+local function hidden() return type(OneForAllCharDB) == "table" and OneForAllCharDB.hiddenQuests or nil end
+function MQ.HiddenCount() local n = 0; for _ in pairs(hidden() or {}) do n = n + 1 end return n end
+function MQ.ShowHidden() if hidden() then OneForAllCharDB.hiddenQuests = nil end; MQ.Refresh() end
 
 local me = {}
 local function readMe()
@@ -333,15 +339,27 @@ onEnter = function(pin)
     GameTooltip:AddLine("[" .. (d and dLetter(d) or "") .. q.lvl .. "] " .. title(q) .. "  |cff9d9d9d(" .. lo .. (hi > lo and ("-" .. hi) or "") .. ")"
       .. (d and ("  " .. dName(d)) or "") .. "|r", c.r, c.g, c.b, true)
   end
+  if #s.avail > 0 and not pin.route then GameTooltip:AddLine(L["Shift + right-click: hide this quest icon"], 0.6, 0.6, 0.6, true) end
   if pin.dq then GameTooltip:AddLine(L["Shift-click: open in OFA"], 0.6, 0.6, 0.6, true) end
   GameTooltip:Show()
 end
 onLeave = function() if GameTooltip then GameTooltip:Hide() end end
 
 -- Shift-click on a "!" / "?" with a dungeon quest opens that quest in Dungeons & Raids (user 10.11.). The pins take
--- no mouse (clicks go to the map); only while Shift is held the ones with a dungeon quest take it (MODIFIER_STATE_CHANGED,
+-- no mouse (clicks go to the map); only while Shift is held the ones with a dungeon quest or a "!" take it (MODIFIER_STATE_CHANGED,
 -- registered while the map is open).
+local function hideQuests(pin)
+  local s = pin.spot
+  if not s or #s.avail == 0 or type(OneForAllCharDB) ~= "table" then return end
+  OneForAllCharDB.hiddenQuests = OneForAllCharDB.hiddenQuests or {}
+  local names = {}
+  for _, q in ipairs(s.avail) do OneForAllCharDB.hiddenQuests[q.id] = true; if #names < 3 then names[#names + 1] = title(q) end end
+  if FLT.Msg then FLT.Msg(string.format(L["Quest icon hidden: %s. Bring it back with the OneForAll button on the map or in Quality of Life > World Map."],
+    table.concat(names, ", ") .. (#s.avail > 3 and " ..." or ""))) end
+  MQ.Refresh()
+end
 openDungeonQuest = function(pin, button)
+  if button == "RightButton" and IsShiftKeyDown and IsShiftKeyDown() then return hideQuests(pin) end
   if button ~= "LeftButton" or not pin.dq or not (IsShiftKeyDown and IsShiftKeyDown()) then return end
   local d, qid = pin.dq, pin.dqid -- read first: closing the map clears the pins
   if WorldMapFrame and WorldMapFrame:IsShown() and HideUIPanel then pcall(HideUIPanel, WorldMapFrame) end
@@ -350,7 +368,7 @@ openDungeonQuest = function(pin, button)
 end
 local function shiftPins()
   local sh = IsShiftKeyDown and IsShiftKeyDown() and true or false
-  for i = 1, used do local p = pool[i]; p:EnableMouse(sh and p.dq ~= nil) end
+  for i = 1, used do local p = pool[i]; p:EnableMouse(sh and (p.dq ~= nil or (p.spot and #p.spot.avail > 0)) or false) end
 end
 local function acquire(parent)
   used = used + 1
@@ -482,9 +500,10 @@ function MQ.Refresh()
       local function at(x, y) return z[2] * 100 + x * z[4], z[3] * 100 + y * z[5] end
       local givers, turnins = Q("mapQuestGivers") ~= false, Q("mapQuestTurnins") ~= false -- 6.1.9: each on its own
       local grey = Q("mapQuestsGrey") and true or false
+      local hide = hidden()
       for _, g in ipairs(givers and d.starts or {}) do
         for _, q in ipairs(g.quests) do
-          if available(q, grey) then local x, y = at(g.x, g.y); local s = spot(x, y, g.name, whole and g.route or nil); s.avail[#s.avail + 1] = q end
+          if not (hide and hide[q.id]) and available(q, grey) then local x, y = at(g.x, g.y); local s = spot(x, y, g.name, whole and g.route or nil); s.avail[#s.avail + 1] = q end
         end
       end
       for _, e in ipairs(turnins and d.ends or {}) do
