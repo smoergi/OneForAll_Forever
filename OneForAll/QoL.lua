@@ -28,6 +28,7 @@ local DEFAULTS = {
   tipItemLevel = false, -- "Item Level n" in the tooltip of gear (6.19.0-beta9): off (user 20.12.2026: "dieser standardmaessig aus")
   tipSpec = true, -- talent spec of other players in their tooltip (6.20.0-beta4; on: user 22.12.2026)
   tipGearScore = true, -- Gear Score of other players in their tooltip (6.20.0-beta2): on (user 20.12.2026 18:35: "an")
+  gsNearby = false, -- reads the Gear Score of players around you in the background (6.21.0-beta1): off (user 22.12.2026: "standardmaessig aus")
   gearScore = true, -- Gear Score and average item level in the character window, Gear Planner, Gear Sets and Characters (6.19.0-beta5): on (user 19.12.2026: "Standard ist an")
   gearSetQuick = true, -- Shift + right-click on gear in the bags adds it to the worn set and equips it (6.14.0-beta3): on (user 09.12.2026: "ja mit option, standardmaessig an")
   gearSetSpec = true, -- equipping a gear set picks its spec for the Gear Value (6.11.0-beta21): on (user 07.12.2026: "standardmaessig an")
@@ -74,6 +75,8 @@ local DEFAULTS = {
   mapFogAlpha = 100, -- how visible the unexplored parts are, 0-100 %; 100 (user 01.11.)
   mapBooks = true, -- Library Books on the world map: on (user 23.10.)
   mapButton = true, -- OneForAll button on the world map: on (user 01.11.)
+  -- 6.21.0 (Discord suggestions; user 24.12.2026, release questions: only the wishlist clean-up on)
+  lmRecipes = false, recipeAlert = false, wishClean = true, tipPetTeach = false, fishWarn = false, growlWarn = false,
   petAlertLower = false, -- pet ability alert also for missing lower ranks: off (user 17.11.)
   questMarkPos = "right", -- quest marks on nameplates: the switch is off, the mark right of the bar (user 01.11.)
   tipMouseNoCombat = false, tipMouseNoFade = false, -- Tooltip at the mouse: "Not in combat" / "Don't fade" both off (user 03.12.)
@@ -3435,10 +3438,10 @@ local function setupTooltips()
   pcall(QoL.SetupTipMouse)
   if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Unit then
     TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, function(tt)
-      if tt == GameTooltip then pcall(addTargetLine, tt); pcall(addQuestLines, tt); pcall(QoL.GearScoreTip, tt) end
+      if tt == GameTooltip then pcall(addTargetLine, tt); pcall(addQuestLines, tt); pcall(QoL.GearScoreTip, tt); if FLT.PetTeachTip then pcall(FLT.PetTeachTip, tt) end end
     end)
   elseif GameTooltip and GameTooltip.HookScript then
-    pcall(GameTooltip.HookScript, GameTooltip, "OnTooltipSetUnit", function(tt) pcall(addTargetLine, tt); pcall(addQuestLines, tt); pcall(QoL.GearScoreTip, tt) end)
+    pcall(GameTooltip.HookScript, GameTooltip, "OnTooltipSetUnit", function(tt) pcall(addTargetLine, tt); pcall(addQuestLines, tt); pcall(QoL.GearScoreTip, tt); if FLT.PetTeachTip then pcall(FLT.PetTeachTip, tt) end end)
   end
   local function handler(tt)
     if not (QoL.Get("bossDrops") or QoL.Get("recipeTip") or QoL.Get("gearValue") or QoL.Get("deValue") or QoL.Get("bisTip") or QoL.Get("deMats") or QoL.Get("tipItemLevel")) then return end

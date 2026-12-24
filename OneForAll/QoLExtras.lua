@@ -335,6 +335,125 @@ local function taxiSetup()
 end
 QoL.On("flightRemind", taxiSetup)
 
+-- 6.21.0-beta2, three wishes from Discord (5 votes each, user 23.12.2026) - each listens only while its switch is on -----------------
+-- a warning in the middle of the screen, in the chat and as a sound (like the durability warning)
+local function warn(text)
+  if UIErrorsFrame and UIErrorsFrame.AddMessage then UIErrorsFrame:AddMessage(text, 1, 0.35, 0.3) end
+  if FLT.Msg then FLT.Msg(text) end
+  if PlaySound and SOUNDKIT and SOUNDKIT.RAID_WARNING then pcall(PlaySound, SOUNDKIT.RAID_WARNING) end
+end
+-- "wishClean" (rhendak): an item you get leaves the wishlist of this character. Only when its number goes UP while you play (6.21.0, on by
+-- default): what you had already when you logged in or put it on the list stays - a list kept as a plan, a second ring of the same kind
+local wishEv = CreateFrame("Frame")
+local wishHad, wishFrom = {}, 0 -- [item ID] = how many at the last look; until wishFrom it only looks (the bags fill after the login)
+local function wishClean()
+  if not QoL.Get("wishClean") then return end
+  local w = FLT.Chars and FLT.Chars.Wishlist and FLT.CharKey and FLT.Chars.Wishlist(FLT.CharKey())
+  local count = (C_Item and C_Item.GetItemCount) or GetItemCount
+  if not w or not count then return end
+  local gone
+  local look = GetTime() < wishFrom
+  for id in pairs(wishHad) do if not w[id] then wishHad[id] = nil end end
+  for id in pairs(w) do
+    if type(id) == "number" then
+      local n, had = count(id) or 0, wishHad[id]
+      wishHad[id] = n
+      if had and n > had and not look then gone = gone or {}; gone[#gone + 1] = id end
+    end
+  end
+  for _, id in ipairs(gone or {}) do
+    w[id] = nil
+    if FLT.Tell then FLT.Tell("WISHLIST_CHANGED", id, false) end -- (public API event, UI/Plugins.lua)
+    FLT.Msg(string.format(L["%s is off your wishlist: you have it now."], "|cffffd100" .. (FLT.ItemName and FLT.ItemName(id) or ("item " .. id)) .. "|r"))
+  end
+  if gone and FLT.RunTracker and FLT.RunTracker.WishChanged then FLT.SafeCall("RunTracker", FLT.RunTracker.WishChanged) end
+end
+X._wishClean = wishClean
+wishEv:SetScript("OnEvent", function() FLT.SafeCall("Wishlist", wishClean) end)
+local function wishSetup()
+  if QoL.Get("wishClean") then
+    wishEv:RegisterEvent("BAG_UPDATE_DELAYED"); wipe(wishHad); wishFrom = GetTime() + 5; FLT.SafeCall("Wishlist", wishClean)
+    if C_Timer and C_Timer.After then C_Timer.After(4.5, function() FLT.SafeCall("Wishlist", wishClean) end) end
+  else wishEv:UnregisterEvent("BAG_UPDATE_DELAYED") end
+end
+QoL.On("wishClean", wishSetup)
+
+-- "fishWarn" (marc8692): combat starts with a fishing pole in the hand - not within a minute of the last cast ("if you've recently
+-- fished, it should not come up"); any channel with the pole in the hand is fishing
+local fishEv, lastCast = CreateFrame("Frame"), nil
+local function poleInHand()
+  local id = GetInventoryItemID and GetInventoryItemID("player", 16)
+  local instant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+  if not id or FLT.IsSecret(id) or not instant then return false end
+  local _, _, _, _, _, class, sub = instant(id)
+  return class == 2 and sub == 20
+end
+fishEv:SetScript("OnEvent", function(_, event)
+  if event == "PLAYER_REGEN_DISABLED" then
+    if poleInHand() and not (lastCast and GetTime() - lastCast < 60) then warn(L["You are fighting with your fishing pole!"]) end
+  elseif poleInHand() then lastCast = GetTime() end
+end)
+X._fishEv = fishEv
+local function fishSetup()
+  if QoL.Get("fishWarn") then
+    fishEv:RegisterEvent("PLAYER_REGEN_DISABLED")
+    for _, e in ipairs({ "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_CHANNEL_STOP" }) do
+      if fishEv.RegisterUnitEvent then fishEv:RegisterUnitEvent(e, "player") else fishEv:RegisterEvent(e) end
+    end
+  else fishEv:UnregisterAllEvents() end
+end
+QoL.On("fishWarn", fishSetup)
+
+-- "growlWarn" (petrovafired): in a dungeon or raid with a group while the pet's Growl casts by itself: once a reminder to switch it
+-- off; after leaving, when it was on in there and is off now: one to switch it on. The switch itself is the player's (protected).
+local growlEv = CreateFrame("Frame")
+local inside, wasOn = false, false -- wasOn: Growl was seen on in the dungeon (and the reminder shown)
+-- true / false = Growl casts by itself or not; nil = no pet, no Growl on its bar or hidden by the game
+local function growlOn()
+  if not (GetPetActionInfo and UnitExists and UnitExists("pet")) then return nil end
+  local name = (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(2649)) or (GetSpellInfo and GetSpellInfo(2649)) or "Growl"
+  for i = 1, NUM_PET_ACTION_SLOTS or 10 do
+    local n, _, _, _, _, auto = GetPetActionInfo(i)
+    if not FLT.IsSecret(n, auto) and n and n == name then return auto and true or false end
+  end
+end
+local function growlLook()
+  if not QoL.Get("growlWarn") then return end
+  local on = growlOn()
+  if on == nil then return end -- (the pet is not out yet: UNIT_PET looks again)
+  if inside then
+    if not (IsInGroup and IsInGroup()) then return end
+    if on and not wasOn then wasOn = true; warn(L["Your pet's Growl is on - switch it off in the dungeon."]) end
+  elseif wasOn then
+    if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then return end -- (on the way back to the body: the run goes on)
+    wasOn = false
+    if not on then warn(L["Your pet's Growl is still off - switch it on again."]) end
+  end
+end
+local growlPending = false
+local function growlWhere()
+  local isIn, kind = false, nil
+  if IsInInstance then isIn, kind = IsInInstance() end
+  inside = isIn and (kind == "party" or kind == "raid") or false
+  if inside then growlEv:RegisterEvent("PET_BAR_UPDATE") else growlEv:UnregisterEvent("PET_BAR_UPDATE") end -- (switched there)
+end
+growlEv:SetScript("OnEvent", function(_, event)
+  if event == "PLAYER_ENTERING_WORLD" then growlWhere() end
+  if growlPending then return end
+  growlPending = true
+  C_Timer.After(4, function() growlPending = false; FLT.SafeCall("Growl", growlLook) end) -- (the pet and its bar follow a moment later)
+end)
+X._growl = { ev = growlEv, look = growlLook }
+local function growlSetup()
+  local cls = UnitClass and select(2, UnitClass("player"))
+  if QoL.Get("growlWarn") and cls == "HUNTER" then
+    growlEv:RegisterEvent("PLAYER_ENTERING_WORLD")
+    if growlEv.RegisterUnitEvent then growlEv:RegisterUnitEvent("UNIT_PET", "player") else growlEv:RegisterEvent("UNIT_PET") end
+    growlWhere(); if inside then growlLook() end -- (switched on in the middle of a dungeon)
+  else growlEv:UnregisterAllEvents() end
+end
+QoL.On("growlWarn", growlSetup)
+
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")
-ev:SetScript("OnEvent", function() FLT.SafeCall("QoLExtras", fadeSetup); FLT.SafeCall("QoLExtras", craftSetup); FLT.SafeCall("QoLExtras", nodeSetup); FLT.SafeCall("QoLExtras", taxiSetup) end)
+ev:SetScript("OnEvent", function() FLT.SafeCall("QoLExtras", wishSetup); FLT.SafeCall("QoLExtras", fishSetup); FLT.SafeCall("QoLExtras", growlSetup); FLT.SafeCall("QoLExtras", fadeSetup); FLT.SafeCall("QoLExtras", craftSetup); FLT.SafeCall("QoLExtras", nodeSetup); FLT.SafeCall("QoLExtras", taxiSetup) end)

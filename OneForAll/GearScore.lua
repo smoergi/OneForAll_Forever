@@ -218,14 +218,19 @@ GS._charLabel = function() return charFS end -- tests
 -- Spielern", "auch ilvl wie im screenshot ... auch optional mit schalter der spec"; QoL "tipGearScore" and "tipSpec", both on). The game
 -- only tells another player's gear and talents after an inspect request, so: pointing at a player asks for it (NotifyInspect - in
 -- inspect range, out of combat, not while the inspect window is open, at most one request every 1.5 s), INSPECT_READY reads both and
--- the lines are added to the tooltip that is still open. Kept for 10 minutes per player, so pointing again shows them at once (also
--- in combat). Values the game hides (secret) = no line.
+-- the lines are added to the tooltip that is still open.
+-- 6.21.0-beta1 (Discord zersae: "you have to hover over people for a few seconds"): what was read is kept between sessions
+-- (OneForAllDB.gsSeen, at most 1000 players, 60 days) and shows at once, also in combat; older than 10 minutes it is asked for anew and
+-- the lines are rewritten in place. An answer counts for whoever asked (another addon, the player before) as long as the game still
+-- has a unit for that player. Values the game hides (secret) = no line.
 --   Balance (37/0/13)                 <- tipSpec: the tree with the most points and the points per tree
---   Gear Score: 502          iLvl 43  <- tipGearScore: the score in its colour, the average item level on the right
+--   Gear Score: 502 (3 d)    iLvl 43  <- tipGearScore: the score in its colour (how old, from one day on), the average item level
 do
   local seen, count = {}, 0 -- [guid] = { score, level, time, points per tree or false, classID }
   local KEEP, GAP = 600, 1.5
-  local asked, lastAsk, watch = nil, 0, nil
+  local MAX, DAYS = 1000, 60 -- the players kept between sessions
+  local quiet = false -- the last request was one of "Read players around you": the mouse only waits a moment for it
+  local asked, lastAsk, watch, latest = nil, 0, nil, nil -- latest = whose answer came last (the talents the game has are his)
   local function now() return (GetTime and GetTime()) or 0 end
   local function opt(k) return FLT.QoL and FLT.QoL.Get and FLT.QoL.Get(k) and true or false end
   local function tipOn() return opt("tipGearScore") or opt("tipSpec") end
@@ -237,6 +242,43 @@ do
     local guid = UnitGUID(unit)
     if secret(guid) or type(guid) ~= "string" then return nil end
     return guid
+  end
+  -- kept between sessions: [guid] = "score;item level;time();points per tree (37/0/13);classID"
+  local store, added = nil, 0
+  local function clock() return time and time() or 0 end
+  local function book()
+    if type(OneForAllDB) ~= "table" then return nil end
+    if store and store == OneForAllDB.gsSeen and added < 500 then return store end
+    if type(OneForAllDB.gsSeen) ~= "table" then OneForAllDB.gsSeen = {} end
+    store, added = OneForAllDB.gsSeen, 0
+    -- once per session and after 500 new players: the old ones go, then the oldest above the limit
+    local list, limit = {}, clock() - DAYS * 86400
+    for guid, v in pairs(store) do
+      local at = type(v) == "string" and tonumber(v:match("^%d+;[%d%.]+;(%d+);"))
+      if not at or at < limit then store[guid] = nil else list[#list + 1] = { guid, at } end
+    end
+    if #list > MAX then
+      table.sort(list, function(a, b) return a[2] > b[2] end)
+      for i = MAX + 1, #list do store[list[i][1]] = nil end
+    end
+    return store
+  end
+  -- an entry like in seen, 6th value = its age in seconds
+  local function known(guid)
+    local v = book() and store[guid]
+    if type(v) ~= "string" then return nil end
+    local s, lv, at, pts, cid = v:match("^(%d+);([%d%.]+);(%d+);([%d/]*);(%d*)$")
+    if not s then return nil end
+    local a, b, c = pts:match("^(%d+)/(%d+)/(%d+)$")
+    local age = clock() - tonumber(at)
+    if age < 0 then age = KEEP end -- (written while the PC's clock was ahead: read anew)
+    return { tonumber(s), tonumber(lv), 0, a and { tonumber(a), tonumber(b), tonumber(c) } or false, tonumber(cid), age }
+  end
+  local function keep(guid, hit)
+    if not book() then return end
+    local p = hit[4]
+    if not store[guid] then added = added + 1 end
+    store[guid] = string.format("%d;%.1f;%d;%s;%s", hit[1], floor(hit[2] * 10) / 10, clock(), p and string.format("%d/%d/%d", p[1] or 0, p[2] or 0, p[3] or 0) or "", hit[5] or "")
   end
   local function inspectOpen() return type(InspectFrame) == "table" and InspectFrame.IsShown and InspectFrame:IsShown() or false end
   -- score, level of the inspected unit; nil while the game has not sent every item yet
@@ -273,57 +315,107 @@ do
     local nums = string.format("%d/%d/%d", a, b, c)
     return name and (L[name] .. " (" .. nums .. ")") or nums
   end
-  -- the lines of one player (hit = his seen entry); true when one was added
+  -- writes a line of ours: over the one that is there already (i = its number in the tooltip), else a new one; returns its number
+  local function line(tt, i, left, right, r, g, b)
+    local n = i and tt.GetName and tt:GetName()
+    local fl = n and _G[n .. "TextLeft" .. i]
+    if fl then
+      fl:SetText(left); fl:SetTextColor(r, g, b)
+      local fr = right and _G[n .. "TextRight" .. i]
+      if fr then fr:SetText(right) end
+      return i
+    end
+    if i then return i end -- (its text cannot be reached: it stays as it is, never a second one)
+    if right then tt:AddDoubleLine(left, right, r, g, b, 1, 0.82, 0) else tt:AddLine(left, r, g, b) end
+    return tt.NumLines and tt:NumLines() or 0
+  end
+  -- the lines of one player (hit = his entry); true when one was written
   local function addLines(tt, guid, hit)
-    if tt._ofaGS == guid then return false end
+    if tt._ofaGS ~= guid then tt._ofaGS, tt._ofaGSspec, tt._ofaGSscore = guid, nil, nil end
     local added = false
     if opt("tipSpec") then
       local text = GS.SpecText(hit[5], hit[4])
-      if text then tt:AddLine(text, 1, 1, 1); added = true end
+      if text then tt._ofaGSspec = line(tt, tt._ofaGSspec, text, nil, 1, 1, 1); added = true end
     end
     local s, lv = hit[1], hit[2]
     if opt("tipGearScore") and s and s > 0 then
       local r, g, b = GS.Color(s)
-      tt:AddDoubleLine(L["Gear Score"] .. ": " .. s, "iLvl " .. floor(tonumber(lv) or 0), r, g, b, 1, 0.82, 0)
+      local days = floor((hit[6] or 0) / 86400)
+      tt._ofaGSscore = line(tt, tt._ofaGSscore, L["Gear Score"] .. ": " .. s .. (days > 0 and (" |cff909090(" .. days .. " d)|r") or ""), "iLvl " .. floor(tonumber(lv) or 0), r, g, b)
       added = true
     end
-    if added then tt._ofaGS = guid end
     return added
   end
+  -- a unit the game has for this player right now (nil: none - his gear cannot be read)
+  local UNITS = { "mouseover", "target", "focus" }
   local function unitOf(guid)
-    if playerGuid("mouseover") == guid then return "mouseover" end
-    if playerGuid("target") == guid then return "target" end
-  end
-  local function ready(guid, try)
-    if secret(guid) or guid ~= asked then return end
-    local unit = unitOf(guid)
-    if not unit then asked = nil; return end
-    local s, lv = read(unit)
-    if not s then -- items still loading: look again, a few times
-      try = (try or 0) + 1
-      if try <= 4 and C_Timer and C_Timer.After then C_Timer.After(0.4, function() ready(guid, try) end) else asked = nil end
-      return
+    for _, u in ipairs(UNITS) do if playerGuid(u) == guid then return u end end
+    if UnitTokenFromGUID then
+      local ok, u = pcall(UnitTokenFromGUID, guid)
+      if ok and not secret(u) and type(u) == "string" and playerGuid(u) == guid then return u end
     end
-    local _, _, classID = UnitClass(unit)
-    local pts
-    if FLT.TalentPointsPerTree and not secret(classID) then
+  end
+  local reading = {} -- [guid] = when his answer came, while his items are still loading
+  local function busy(guid) return reading[guid] and now() - reading[guid] < 5 or false end
+  local function finish(guid)
+    reading[guid] = nil
+    if asked == guid then
+      asked = nil
+      -- (InspectFrame.unit: the player is just opening the game's inspect window on somebody - its data must stay)
+      if ClearInspectPlayer and latest == guid and not inspectOpen() and not (type(InspectFrame) == "table" and InspectFrame.unit ~= nil) then pcall(ClearInspectPlayer) end
+    end
+  end
+  local function look(guid, try, pts)
+    local _
+    -- somebody else's answer came meanwhile: the game may have dropped his gear, a part of it would be a wrong score
+    if latest ~= guid then return finish(guid) end
+    local unit = unitOf(guid)
+    if not unit and asked ~= guid then return finish(guid) end -- (asked by us: the mouse may be back in a moment)
+    local classID
+    if unit then _, _, classID = UnitClass(unit) end
+    if secret(classID) then classID = nil end
+    if not pts and classID and FLT.TalentPointsPerTree then
       local ok, p = pcall(FLT.TalentPointsPerTree, unit)
       pts = ok and p or nil
     end
-    asked = nil
-    -- (InspectFrame.unit: the player is just opening the game's inspect window on somebody - its data must stay)
-    if ClearInspectPlayer and not inspectOpen() and not (type(InspectFrame) == "table" and InspectFrame.unit ~= nil) then pcall(ClearInspectPlayer) end
+    local s, lv
+    if unit then s, lv = read(unit) end
+    if not s or s <= 0 then -- items still loading (or none came at all): look again, soon at first
+      if try < 8 and C_Timer and C_Timer.After then
+        C_Timer.After(try == 0 and 0.1 or try == 1 and 0.2 or 0.4, function()
+          if FLT.SafeCall then FLT.SafeCall("GearScore", look, guid, try + 1, pts) else look(guid, try + 1, pts) end
+        end)
+      else finish(guid) end
+      return
+    end
+    finish(guid)
     if count > 300 then seen, count = {}, 0 end
     if not seen[guid] then count = count + 1 end
-    local hit = { s, lv, now(), pts or false, not secret(classID) and classID or nil }
+    if not pts then local old = known(guid); pts = old and old[5] == classID and old[4] or nil end -- (no talents this time: the last ones)
+    local hit = { s, lv, now(), pts or false, classID }
     seen[guid] = hit
-    -- the tooltip still shows this player: add the lines (only while the mouse is on him - a Show() would stop a fading tooltip)
+    keep(guid, hit)
+    -- the tooltip still shows this player: write the lines (only while the mouse is on him - a Show() would stop a fading tooltip)
     local tt = GameTooltip
-    if tt and tt.IsShown and tt:IsShown() and tipOn() and playerGuid("mouseover") == guid and addLines(tt, guid, hit) then tt:Show() end
+    if tt and tt.IsShown and tt:IsShown() and tipOn() and playerGuid("mouseover") == guid and tt.GetUnit then
+      local _, u = tt:GetUnit()
+      u = FLT.Str and FLT.Str(u) or u
+      if not secret(u) and playerGuid(u) == guid and addLines(tt, guid, hit) then tt:Show() end
+    end
+  end
+  -- the game has the data of a player (asked for by us, another addon or the game's inspect window)
+  local function ready(guid)
+    if secret(guid) or type(guid) ~= "string" then return end
+    latest = guid
+    if busy(guid) or not (tipOn() or opt("gsNearby")) then return end
+    local hit = seen[guid]
+    if guid ~= asked and hit and now() - hit[3] < KEEP then return end
+    reading[guid] = now()
+    look(guid, 0)
   end
   local ask
   -- too early for a request (moved quickly from one player to the next): one look again a moment later, as long as the mouse stays on a
-  -- player who has no lines yet
+  -- player who has no fresh lines yet
   local waiting = false
   local function askLater(delay)
     if waiting or not (C_Timer and C_Timer.After) then return end
@@ -338,11 +430,12 @@ do
       ask("mouseover", guid)
     end)
   end
-  function ask(unit, guid)
+  function ask(unit, guid, background)
     local t = now()
+    local gap = quiet and not background and 0.5 or GAP
     if not (NotifyInspect and CanInspect) or inspectOpen() then return end
-    if asked and t - lastAsk < 3 then if asked ~= guid then askLater(0.5) end return end -- (an answer is still on its way)
-    if t - lastAsk < GAP then askLater(GAP - (t - lastAsk) + 0.05) return end
+    if busy(guid) or (asked == guid and t - lastAsk < 3) then return end -- (his answer is still on its way; nobody else's holds him up)
+    if t - lastAsk < gap then if not background then askLater(gap - (t - lastAsk) + 0.05) end return end
     if InCombatLockdown and InCombatLockdown() then return end
     local ok, can = pcall(CanInspect, unit)
     if not ok or secret(can) or not can then return end
@@ -353,13 +446,14 @@ do
         if FLT.SafeCall then FLT.SafeCall("GearScore", ready, g) else ready(g) end
       end)
     end
-    asked, lastAsk = guid, t
+    asked, lastAsk, quiet = guid, t, background or false
     pcall(NotifyInspect, unit)
+    return true
   end
   -- from the unit tooltip (QoL.lua setupTooltips)
   function GS.UnitTip(tt)
     if type(tt) ~= "table" then return end
-    tt._ofaGS = nil
+    tt._ofaGS, tt._ofaGSspec, tt._ofaGSscore = nil, nil, nil
     if not tipOn() or not tt.GetUnit then return end
     local _, unit = tt:GetUnit()
     unit = FLT.Str and FLT.Str(unit) or unit
@@ -376,9 +470,34 @@ do
     end
     local hit = seen[guid]
     if hit and now() - hit[3] < KEEP then addLines(tt, guid, hit); return end
-    ask(unit, guid)
+    local old = known(guid)
+    if old then addLines(tt, guid, old) end -- (the last value at once; the new one is written over it)
+    if not old or old[6] >= KEEP then ask(unit, guid) end
   end
-  GS._ready, GS._seen = ready, function() return seen end -- tests
+
+  -- players around you, one every 5 s (QoL "gsNearby", 6.21.0-beta1; off - user 22.12.2026: "so schmal wie moeglich halten ... standardmaessig
+  -- aus"): group members and players whose nameplate shows, out of combat, only while nothing was asked for the mouse; everybody at
+  -- most once an hour. No timer while the option is off.
+  local near, tried = nil, {}
+  local function nearby()
+    if not opt("gsNearby") then if near then near:Cancel(); near = nil end return end
+    if (InCombatLockdown and InCombatLockdown()) or now() - lastAsk < 4 or inspectOpen() then return end
+    local function try(u)
+      local guid = playerGuid(u)
+      if not guid or guid == playerGuid("player") or (tried[guid] and now() - tried[guid] < 300) then return end
+      local hit = known(guid)
+      if hit and hit[6] < 3600 then return end
+      if ask(u, guid, true) then tried[guid] = now(); return true end
+    end
+    for i = 1, 4 do if try("party" .. i) then return end end
+    for i = 1, 40 do if try("nameplate" .. i) then return end end
+  end
+  function GS.Nearby()
+    if opt("gsNearby") and not near and C_Timer and C_Timer.NewTicker then
+      near = C_Timer.NewTicker(5, function() if FLT.SafeCall then FLT.SafeCall("GearScore", nearby) else nearby() end end)
+    end
+  end
+  GS._ready, GS._seen, GS._known, GS._nearby = ready, function() return seen end, known, nearby -- tests
 end
 
 local pending
@@ -393,7 +512,12 @@ local function changed()
 end
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD"); ev:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
-ev:SetScript("OnEvent", function() -- (a gear swap fires once per slot: one pass a moment later)
+ev:SetScript("OnEvent", function(_, e)
+  if e == "PLAYER_ENTERING_WORLD" and GS.Nearby then
+    GS.Nearby()
+    if FLT.QoL and FLT.QoL.On and not GS._near then GS._near = true; FLT.QoL.On("gsNearby", GS.Nearby) end
+  end
+  -- (a gear swap fires once per slot: one pass a moment later)
   if pending then return end
   if C_Timer and C_Timer.After then pending = true; C_Timer.After(0.3, changed) else changed() end
 end)

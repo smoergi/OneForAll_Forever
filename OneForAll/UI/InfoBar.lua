@@ -799,6 +799,8 @@ add({ key = "spec", label = N"Spec for the Value", icon = "Interface\\Icons\\INV
     UI.OpenDropDown(c, opts, pick == "custom" and ("p" .. cur) or pick or 0, function(k)
       local pn = type(k) == "string" and tonumber(k:match("^p(%d+)$"))
       if pn then GV.SelectProfile(pn) else GV.SetSpec(k ~= 0 and k or nil) end
+      -- (not while the planner plans for another character: that pick is his)
+      if type(OneForAllCharDB) == "table" and OneForAllCharDB.gearBase and not (FLT.Who and FLT.Who.key) then GV.SetBase(nil) end -- (as in the Gear Planner: compared with the worn gear again)
       if IB.Refresh then IB.Refresh("spec") end
     end, 220)
   end })

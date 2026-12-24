@@ -74,6 +74,32 @@ and add the file to OneForAll.toc before UI\MainFrame.lua.
 Changelog (newest first)
 ========================
 
+6.21.0 - All bosses in one list, recipe vendors on the map
+================================================
+Dungeons & Raids
+- New row "All bosses" above the first boss: the loot of the whole dungeon in one list, with the boss, the change in % and the drop
+  chance. Your wishlist comes first, then your best upgrades. "Only upgrades" hides the rest, a click on a boss opens him.
+
+World map
+- New option "Vendors with recipes you lack" (off): a scroll icon where a vendor sells a recipe your professions do not know yet.
+- New option "Recipe vendor nearby" (off): a chat line when you come close to a vendor with something you can learn now.
+- Shift + right-click a yellow ! hides that quest icon. "Hidden quest icons" (map button or Quality of Life) brings them back.
+- Two Library Books nobody can find in Forever no longer have a map icon or an alert.
+
+Quality of Life
+- New: "Clean up the wishlist" (on) - an item leaves your wishlist as soon as you get it. What you had before stays.
+- New (off): "Pet abilities on beasts" for hunters, "Fishing pole in combat", "Growl reminder" for hunters.
+- Gear Score and spec of other players: players you met before show at once, new ones sooner. New option "Read players around you"
+  (off) learns them before you point at them.
+
+Fixes
+- Gear Value showed wrong upgrades when the Gear Planner had once been set to plan for a gear set and the spec was changed or another
+  set equipped afterwards. While you plan for a set, the tooltip names it.
+- The dungeon tracker no longer causes an error when it is closed in combat.
+
+Data
+- BiS lists, ley lines and convergences updated. Warrior talent Iron Will has 3 ranks.
+
 6.20.0 - Recipes of your other characters, Gear Score of players, real flight times
 ================================================
 Professions

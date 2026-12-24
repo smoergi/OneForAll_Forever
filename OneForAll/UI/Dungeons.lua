@@ -640,8 +640,8 @@ local function createDungeonPanel(parent)
     row:SetScript("OnEnter",function() card:SetBorder(unpack(ROW_BORDER_HI)) end)
     row:SetScript("OnLeave",function() card:SetBorder(unpack(ROW_BORDER)) end)
     row:SetScript("OnClick",function()
+      bossSelection[dungeon.key]=math.max(1,bossSelection[dungeon.key] or 1) -- (never into "All bosses", user 22.12.2026)
       selectedDungeon=dungeon; mode="bosses"; browse:Hide(); detail:Show()
-      bossSelection[dungeon.key]=bossSelection[dungeon.key] or 1
       questSelection[dungeon.key]=questSelection[dungeon.key] or 1
       if detail._render then detail._render() end
     end)
@@ -1397,9 +1397,25 @@ local function createDungeonPanel(parent)
     local bosses=d.bosses or {}
     local trashLoot=d.trashLoot or {}
     local entryCount=#bosses + ((#trashLoot>0) and 1 or 0)
-    local idx=bossSelection[d.key] or 1; if idx>entryCount then idx=1 end; if idx<1 then idx=1 end
+    local idx=bossSelection[d.key] or 1; if idx>entryCount then idx=1 end; if idx<0 or (idx==0 and entryCount<2) then idx=1 end
     local by=-2
     local rows={}
+    -- "All bosses" (6.21.0-beta1, user 22.12.2026: "ueber dem ersten boss eine neue Zeile ... halb so gross"): the loot of the whole
+    -- dungeon in one list (UI/AllBossLoot.lua); entry 0, the dungeon still opens on its first boss
+    if entryCount>1 and UI.AllBossLoot then
+      -- 6.21.0-beta3 (user 23.12.2026: "mir fehlt da noch eine umrandung oder so, das sieht ein bisschen leer aus"): its own rounded
+      -- box like the Recipes bar, the picture in a gold ring like the bosses, the name in gold
+      local b=dynFrame("Button",bchild); b:SetSize(LAYOUT.QUEST_ROW_WIDTH,28); b:SetPoint("TOPLEFT",0,by); by=by-34
+      UI.MarkBG(UI.RoundRect(b,b,"BACKGROUND",0,7,1,0.075,0.068,0.058,0.96))
+      UI.RoundRect(b,b,"BORDER",0,8,0,0.42,0.33,0.20,0.9,UI.ASSET_ROOT.."window_ring")
+      local bg=cardBg(b,0.068,0.070,0.080,0.95,"box")
+      local face=UI.CreateRingFrame(b,26,"gold"); face:SetPoint("CENTER",b,"LEFT",26,0)
+      local icon=face.portrait; icon:SetTexCoord(0.08,0.92,0.08,0.92); FLT.SetTex(icon,"Interface\\Icons\\INV_Box_01")
+      local t=FLT.NewFS(b, nil,"OVERLAY","GameFontNormal"); t:SetPoint("LEFT",76,0); t:SetJustifyH("LEFT"); t:SetText(L["All bosses"])
+      local nm=UI.NewMark(b,string.format(L["New in OneForAll %s."],"6.21.0")); nm:SetPoint("LEFT",t,"RIGHT",6,0)
+      local orn=OrnateFrame(b,b,10,1,"OVERLAY",2); for _,o in ipairs(orn) do o:Hide() end
+      rows[0]={button=b,bg=bg,text=t,icon=icon,orn=orn}
+    end
     for i,boss in ipairs(bosses) do
       local bossName=boss.name or tostring(boss)
       local b=dynFrame("Button",bchild); b:SetSize(LAYOUT.QUEST_ROW_WIDTH,50); b:SetPoint("TOPLEFT",0,by); by=by-52
@@ -1472,22 +1488,88 @@ local function createDungeonPanel(parent)
       return FLT.NewFS(parentFrame, nil,"OVERLAY",template or "GameFontHighlight")
     end
 
-    local function selectBoss(newIdx)
+    -- (shared by the list of one boss and by "All bosses")
+    local function tierButton(row) -- b.tier = the token's name (Warden ...)
+      -- a tier token (6.14.0-beta8, user 10.12.2026: "ein button/icon ... zum klicken, dass im addon direkt zum jeweiligen t-set fuehrt"):
+      -- opens Armory > Raid Sets > Forever T1 for its classes (yours first)
+      local tb=UI.GoldButton(row,"",26,24,"Interface\\Icons\\INV_Chest_Plate03",10); tb:SetPoint("RIGHT",-10,0)
+      if tb.icon then tb.icon:ClearAllPoints(); tb.icon:SetSize(18,18); tb.icon:SetPoint("CENTER",0,0); tb.icon:SetTexCoord(0.08,0.92,0.08,0.92) end
+      tb:SetScript("OnEnter",function(self)
+        GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:AddLine(L["Show the tier sets"],1,0.82,0.20)
+        GameTooltip:AddLine(L["Armory > Raid Sets > Forever T1 for the classes of this token."],1,1,1,true); GameTooltip:Show()
+      end)
+      tb:SetScript("OnLeave",function() GameTooltip:Hide() end)
+      tb:SetScript("OnClick",function(self)
+        if UI.PrepareWindow and FLT.OpenPanel then UI.PrepareWindow("armory",function() FLT:OpenPanel("armory"); if UI.ArmoryShowTier then UI.ArmoryShowTier(self.tier) end end) end
+      end)
+      return tb
+    end
+    local function tierOf(rec) local w=rec.name and rec.name:match("^Corrupted %a+ of the (%a+)$"); return w and TIER_TOKEN[w] or nil end
+    local function chanceText(chance) return (chance<1 and string.format("%.2g",chance) or string.format("%d",math.floor(chance+0.5))).." %" end
+    -- where a chance comes from: measured in Forever (Wowhead Forever, 6.2.12-beta10) or the Classic chance
+    local function chanceNote(kills,scaled)
+      if kills and kills>0 then GameTooltip:AddLine(string.format(L["Drop chance in WoW Forever, from %d kills on Wowhead."],kills),1,1,1,true)
+      elseif kills then GameTooltip:AddLine(L["Drop chance in WoW Forever, from Wowhead."],1,1,1,true)
+      else GameTooltip:AddLine(L["Classic drop chance - Forever can differ."],1,1,1,true) end
+      if scaled then GameTooltip:AddLine(L["Wowhead counts more kills than drops for this boss: scaled so that its loot adds up to about one item per kill."],0.7,0.7,0.7,true) end
+    end
+    -- one recipe of the shared pool; from = text instead of the crafted item (All bosses: which bosses)
+    local function recipeRow(parent,j,e,y,items,from)
+      local r=e.r
+      local rec={id=r.ri,name=r.rn or r.n}
+      local row=CreateFrame("Button",nil,parent); row:SetSize(510,34); row:SetPoint("TOPLEFT",0,y); row._ofaTipFollow=true
+      local bg=cardBg(row,0.060,0.055,0.045,(j%2==0) and 0.96 or 0.88)
+      local hi=makeTexture(row,"HIGHLIGHT",0.62,0.44,0.16,0.045); hi:SetPoint("TOPLEFT",1,-1); hi:SetPoint("BOTTOMRIGHT",-1,1)
+      local ic=row:CreateTexture(nil,"ARTWORK"); ic:SetSize(26,26); ic:SetPoint("LEFT",11,0); FLT.SetTex(ic, dungeonItemIcon(rec))
+      local pic=row:CreateTexture(nil,"OVERLAY"); pic:SetSize(14,14); pic:SetPoint("BOTTOMRIGHT",ic,"BOTTOMRIGHT",4,-4)
+      FLT.SetTex(pic, FLT.PROFESSION_ICONS and FLT.PROFESSION_ICONS[e.prof] or "Interface\\Icons\\INV_Misc_Note_01")
+      local nm=FLT.NewFS(row, nil,"OVERLAY","GameFontNormal"); nm:SetPoint("TOPLEFT",50,-3); nm:SetWidth(380); nm:SetJustifyH("LEFT"); nm:SetText(FLT.ItemName and FLT.ItemName(rec.id,rec.name) or rec.name); colorDungeonItemText(nm,rec,0.55,0.78,1.00)
+      items[#items+1]={text=nm,icon=ic,rec=rec,r=0.55,g=0.78,b=1.00}
+      local sl=FLT.NewFS(row, nil,"OVERLAY","GameFontDisableSmall"); sl:SetPoint("TOPLEFT",50,-19); sl:SetWidth(380); sl:SetJustifyH("LEFT")
+      sl:SetText(L[e.prof]..((r.req or r.y) and ("  |  "..string.format(L["skill %s"],r.req or r.y)) or "").."  |  "..(from or r.n or ""))
+      -- yellow = you, green = guild, orange = your other characters (6.20.0-beta13; the column of the other OneForAll users, off since 6.1.4)
+      if FLT.RecipeKnowState then
+        local k,gu,_,al=FLT.RecipeKnowState(e.prof,r)
+        local cx=-10
+        local K=UI.KNOW_COLORS
+        local M=UI.KNOW_MARKS
+        for _,c in ipairs({{gu,K.guild,M.guild},{al,K.alt,M.alt},{k,K.me,M.me}}) do
+          if c[1] then
+            local t=UI.Mark(row,14,c[3],unpack(c[2])); t:SetPoint("RIGHT",cx,0)
+          end
+          cx=cx-16
+        end
+      end
+      row:SetScript("OnEnter",function(self)
+        showLootTooltip(self,rec,N"Recipe drop  -  click to open in Professions")
+        colorDungeonItemText(nm,rec,0.55,0.78,1.00)
+      end)
+      row:SetScript("OnLeave",function() GameTooltip:Hide() end)
+      row:RegisterForClicks("LeftButtonUp")
+      row:SetScript("OnClick",function(_,button)
+        if IsShiftKeyDown and IsShiftKeyDown() then handleDungeonItemClick(rec,button); return end
+        if FLT.OpenPanel then FLT:OpenPanel("professions") end
+        if UI.EnsurePanel then UI.EnsurePanel("professions") end; if FLT.ShowRecipeInProfessions then FLT.ShowRecipeInProfessions(e.prof,r.s) end
+      end)
+    end
+    local selectBoss
+    function selectBoss(newIdx)
       realMarks() -- (every time the list is shown again: the day may have changed, a Real may have been looted)
       local bosses=d.bosses or {}
       local trashLoot=d.trashLoot or {}
       local maxIdx=#bosses + ((#trashLoot>0) and 1 or 0)
       if maxIdx==0 then return end
-      if newIdx<1 then newIdx=1 elseif newIdx>maxIdx then newIdx=maxIdx end
+      if newIdx<1 and not (newIdx==0 and rows[0]) then newIdx=1 elseif newIdx>maxIdx then newIdx=maxIdx end
       bossSelection[d.key]=newIdx
-      for i,row in ipairs(rows) do
+      for i=rows[0] and 0 or 1,#rows do
+        local row=rows[i]
         for _,o in ipairs(row.orn or {}) do o:SetShown(i==newIdx) end
         if i==newIdx then
           row.bg:SetColorTexture(FLT.SkinC(0.22,0.155,0.055,0.98,true))
           row.text:SetTextColor(FLT.TextC(1,0.82,0.20)); if row.text.num then row.text.num:SetTextColor(FLT.TextC(1,0.82,0.20)) end
         else
           if row.isTrash then row.bg:SetColorTexture(FLT.SkinC(0.060,0.072,0.066,0.95)) else row.bg:SetColorTexture(FLT.SkinC(0.068,0.070,0.080,0.95)) end
-          row.text:SetTextColor(FLT.TextC(0.92,0.90,0.84)); if row.text.num then row.text.num:SetTextColor(FLT.TextC(0.92,0.90,0.84)) end
+          if i==0 then row.text:SetTextColor(FLT.TextC(1,0.82,0.20)) else row.text:SetTextColor(FLT.TextC(0.92,0.90,0.84)) end; if row.text.num then row.text.num:SetTextColor(FLT.TextC(0.92,0.90,0.84)) end
         end
       end
 
@@ -1498,6 +1580,16 @@ local function createDungeonPanel(parent)
       if rb and rows[newIdx].lv and FLT.GetBossLevel then
         -- (6.11.0-beta36, user 07.12.2026: "Rare" vanished from a rare boss's line on a click - this line was written without it)
         local lvNow=FLT:GetBossLevel(rb); if lvNow then rows[newIdx].lv:SetText(string.format(L["Level %s"],lvNow)..((type(rb)=="table" and rb.rare) and ("  "..FLT.DOT.."  |cffc8d0e0"..(rb.optional and L["Optional"] or L["Rare"]).."|r") or "")) end
+      end
+      if newIdx==0 then
+        if not detailPanes[0] then
+          local p=CreateFrame("Frame",nil,right); p:SetAllPoints(); detailPanes[0]=p
+          UI.AllBossLoot(p,d,{ panel=right, normalize=normalizeDungeonItem, color=colorDungeonItemText, click=handleDungeonItemClick, tip=showLootTooltip,
+            cardBg=cardBg, tidyScroll=tidyScroll, picture=setLoadscreen, tierButton=tierButton, tierOf=tierOf, chanceText=chanceText, chanceNote=chanceNote, recipeRow=recipeRow,
+            refresh=refreshItemVisuals, select=function(i) selectBoss(i) end })
+        end
+        detailPanes[0]:Show() -- (fills itself)
+        return
       end
       local stale=detailPanes[newIdx]
       if stale and stale.needsInfo and stale.boss and FLT.GetBossLevel and FLT:GetBossLevel(stale.boss) and FLT.GetBossType and FLT:GetBossType(stale.boss) then
@@ -1562,7 +1654,7 @@ local function createDungeonPanel(parent)
         local function switch(on)
           if bossAbilityView==on then return end
           bossAbilityView=on
-          for i,pane in pairs(detailPanes) do pane:Hide(); detailPanes[i]=nil end -- every boss of the raid in the new view
+          for i,pane in pairs(detailPanes) do if i~=0 then pane:Hide(); detailPanes[i]=nil end end -- every boss of the raid in the new view
           selectBoss(newIdx)
         end
         local ab=UI.GoldButton(host,L["Abilities"],84,22,nil,11); ab:SetPoint("TOPRIGHT",-26,-42); ab:SetActive(abilMode)
@@ -1652,35 +1744,18 @@ local function createDungeonPanel(parent)
           if rec.slot then local sl=FLT.NewFS(row, nil,"OVERLAY","GameFontDisableSmall"); sl:SetPoint("TOPLEFT",42,-19); sl:SetWidth(textW); sl:SetJustifyH("LEFT"); sl:SetText(FLT.SlotText and FLT.SlotText(rec.slot) or rec.slot) end
           if chance then
             local ch=FLT.NewFS(row, nil,"OVERLAY","GameFontHighlightSmall"); ch:SetPoint("RIGHT",-48,0); ch:SetJustifyH("RIGHT"); ch._ofaNoAnchor=true
-            ch:SetText((chance<1 and string.format("%.2g",chance) or string.format("%d",math.floor(chance+0.5))).." %"); ch:SetTextColor(FLT.TextC(0.70,0.68,0.62))
+            ch:SetText(chanceText(chance)); ch:SetTextColor(FLT.TextC(0.70,0.68,0.62))
             local chHover=CreateFrame("Frame",nil,row); chHover:SetPoint("RIGHT",-42,0); chHover:SetSize(52,30)
             chHover:SetScript("OnEnter",function(self)
               GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:AddLine(L["Drop chance"],1,0.82,0.20)
-              -- measured in Forever (Wowhead Forever, 6.2.12-beta10) or the Classic chance
-              if kills and kills>0 then GameTooltip:AddLine(string.format(L["Drop chance in WoW Forever, from %d kills on Wowhead."],kills),1,1,1,true)
-              elseif kills then GameTooltip:AddLine(L["Drop chance in WoW Forever, from Wowhead."],1,1,1,true)
-              else GameTooltip:AddLine(L["Classic drop chance - Forever can differ."],1,1,1,true) end
-              if scaled then GameTooltip:AddLine(L["Wowhead counts more kills than drops for this boss: scaled so that its loot adds up to about one item per kill."],0.7,0.7,0.7,true) end
+              chanceNote(kills,scaled)
               GameTooltip:Show()
             end)
             chHover:SetScript("OnLeave",function() GameTooltip:Hide() end)
           end
           -- wishlist star for gear (Gear Planner, 5.6.3), at the right edge, the drop chance left of it (user 07.11.)
-          local tierFor=rec.name and rec.name:match("^Corrupted %a+ of the (%a+)$")
-          tierFor=tierFor and TIER_TOKEN[tierFor]
-          if tierFor then
-            -- a tier token (6.14.0-beta8, user 10.12.2026: "ein button/icon ... zum klicken, dass im addon direkt zum jeweiligen t-set fuehrt"):
-            -- opens Armory > Raid Sets > Forever T1 for its classes (yours first)
-            local tb=UI.GoldButton(row,"",26,24,"Interface\\Icons\\INV_Chest_Plate03",10); tb:SetPoint("RIGHT",-10,0)
-            if tb.icon then tb.icon:ClearAllPoints(); tb.icon:SetSize(18,18); tb.icon:SetPoint("CENTER",0,0); tb.icon:SetTexCoord(0.08,0.92,0.08,0.92) end
-            tb:SetScript("OnEnter",function(self)
-              GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:AddLine(L["Show the tier sets"],1,0.82,0.20)
-              GameTooltip:AddLine(L["Armory > Raid Sets > Forever T1 for the classes of this token."],1,1,1,true); GameTooltip:Show()
-            end)
-            tb:SetScript("OnLeave",function() GameTooltip:Hide() end)
-            tb:SetScript("OnClick",function()
-              if UI.PrepareWindow and FLT.OpenPanel then UI.PrepareWindow("armory",function() FLT:OpenPanel("armory"); if UI.ArmoryShowTier then UI.ArmoryShowTier(tierFor) end end) end
-            end)
+          local tierFor=tierOf(rec)
+          if tierFor then tierButton(row).tier=tierFor
           elseif rec.id and UI.WishStar then local st=UI.WishStar(row); st:SetPoint("RIGHT",-12,0); st:SetItem(rec.id) end
           row:SetScript("OnEnter",function(self)
             showLootTooltip(self,rec,isTrash and N"Dungeon trash loot" or N"Dungeon loot")
@@ -1718,42 +1793,7 @@ local function createDungeonPanel(parent)
         end)
         if open then
           for j,e in ipairs(recipes) do
-            local r=e.r
-            local rec={id=r.ri,name=r.rn or r.n}
-            local row=dframe("Button",lchild); row:SetSize(510,34); row:SetPoint("TOPLEFT",0,ly); ly=ly-36; row._ofaTipFollow=true
-            local bg=cardBg(row,0.060,0.055,0.045,(j%2==0) and 0.96 or 0.88)
-            local hi=makeTexture(row,"HIGHLIGHT",0.62,0.44,0.16,0.045); hi:SetPoint("TOPLEFT",1,-1); hi:SetPoint("BOTTOMRIGHT",-1,1)
-            local ic=row:CreateTexture(nil,"ARTWORK"); ic:SetSize(26,26); ic:SetPoint("LEFT",11,0); FLT.SetTex(ic, dungeonItemIcon(rec))
-            local pic=row:CreateTexture(nil,"OVERLAY"); pic:SetSize(14,14); pic:SetPoint("BOTTOMRIGHT",ic,"BOTTOMRIGHT",4,-4)
-            FLT.SetTex(pic, FLT.PROFESSION_ICONS and FLT.PROFESSION_ICONS[e.prof] or "Interface\\Icons\\INV_Misc_Note_01")
-            local nm=FLT.NewFS(row, nil,"OVERLAY","GameFontNormal"); nm:SetPoint("TOPLEFT",50,-3); nm:SetWidth(380); nm:SetJustifyH("LEFT"); nm:SetText(FLT.ItemName and FLT.ItemName(rec.id,rec.name) or rec.name); colorDungeonItemText(nm,rec,0.55,0.78,1.00)
-            host.items[#host.items+1]={text=nm,icon=ic,rec=rec,r=0.55,g=0.78,b=1.00}
-            local sl=FLT.NewFS(row, nil,"OVERLAY","GameFontDisableSmall"); sl:SetPoint("TOPLEFT",50,-19); sl:SetWidth(380); sl:SetJustifyH("LEFT")
-            sl:SetText(L[e.prof]..((r.req or r.y) and ("  |  "..string.format(L["skill %s"],r.req or r.y)) or "").."  |  "..(r.n or ""))
-            -- yellow = you, green = guild, orange = your other characters (6.20.0-beta13; the column of the other OneForAll users, off since 6.1.4)
-            if FLT.RecipeKnowState then
-              local k,gu,_,al=FLT.RecipeKnowState(e.prof,r)
-              local cx=-10
-              local K=UI.KNOW_COLORS
-              local M=UI.KNOW_MARKS
-              for _,c in ipairs({{gu,K.guild,M.guild},{al,K.alt,M.alt},{k,K.me,M.me}}) do
-                if c[1] then
-                  local t=UI.Mark(row,14,c[3],unpack(c[2])); t:SetPoint("RIGHT",cx,0)
-                end
-                cx=cx-16
-              end
-            end
-            row:SetScript("OnEnter",function(self)
-              showLootTooltip(self,rec,N"Recipe drop  -  click to open in Professions")
-              colorDungeonItemText(nm,rec,0.55,0.78,1.00)
-            end)
-            row:SetScript("OnLeave",function() GameTooltip:Hide() end)
-            row:RegisterForClicks("LeftButtonUp")
-            row:SetScript("OnClick",function(_,button)
-              if IsShiftKeyDown and IsShiftKeyDown() then handleDungeonItemClick(rec,button); return end
-              if FLT.OpenPanel then FLT:OpenPanel("professions") end
-              if UI.EnsurePanel then UI.EnsurePanel("professions") end; if FLT.ShowRecipeInProfessions then FLT.ShowRecipeInProfessions(e.prof,r.s) end
-            end)
+            recipeRow(lchild,j,e,ly,host.items); ly=ly-36
           end
         end
       end
@@ -1764,6 +1804,7 @@ local function createDungeonPanel(parent)
     for i,row in ipairs(rows) do
       row.button:SetScript("OnClick",function() selectBoss(i) end)
     end
+    if rows[0] then rows[0].button:SetScript("OnClick",function() selectBoss(0) end) end
     view.select=selectBoss
     view.rows=rows
     selectBoss(idx)
@@ -2724,6 +2765,7 @@ local function createDungeonPanel(parent)
   UI.DungeonList=function() detail:Hide(); browse:Show() end
   UI.OpenDungeon=function(target, bossName, openMode, questID)
     if not target then return end
+    bossSelection[target.key]=math.max(1,bossSelection[target.key] or 1) -- (0 = "All bosses": only by a click on its row)
     selectedDungeon=target; mode=openMode or "bosses"; browse:Hide(); detail:Show()
     if questID then
       local f=UnitFactionGroup and UnitFactionGroup("player"); if f~="Alliance" and f~="Horde" then f="Alliance" end
@@ -2733,7 +2775,6 @@ local function createDungeonPanel(parent)
         if q.side=="Both" or q.side=="Neutral" or q.side==f then n=n+1; if q.id==questID then questSelection[target.key]=n end end
       end
     end
-    bossSelection[target.key]=bossSelection[target.key] or 1
     if bossName then
       local bosses=target.bosses or {}
       if bossName=="trash mobs" and #(target.trashLoot or {})>0 then bossSelection[target.key]=#bosses+1 end

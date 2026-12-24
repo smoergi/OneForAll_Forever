@@ -655,6 +655,27 @@ local function checkTeacher(unit)
   })
 end
 
+-- what a beast can teach, in its tooltip (6.21.0-beta2, QoL "tipPetTeach", off; Discord sultonmrp, 5 votes): hunters only, "Teaches Bite 3"
+-- green while you have not learned the rank, grey when you have
+function FLT.PetTeachTip(tt)
+  if not (FLT.QoL and FLT.QoL.Get("tipPetTeach")) or not tt.GetUnit then return end
+  local _, cls = UnitClass("player")
+  if cls ~= "HUNTER" or not UnitExists("mouseover") then return end -- (no Show() on a tooltip that fades out)
+  local _, u = tt:GetUnit()
+  u = FLT.Str(u)
+  local npcID = u and npcIDFromGUID(UnitGUID(u))
+  if not npcID then return end
+  if not teacherIndex then buildTeacherIndex() end
+  local list = teacherIndex[npcID]
+  if not list then return end
+  for _, e in ipairs(list) do
+    local rk = e.rank.rank or 1
+    local have = FLT:HasPetRank(e.ability.name, rk)
+    tt:AddLine(string.format(L["Teaches %s %d"], L[e.ability.name], rk) .. (have and (" (" .. L["known"] .. ")") or ""), have and 0.6 or 0.3, have and 0.6 or 1, have and 0.6 or 0.3)
+  end
+  tt:Show()
+end
+
 -- Current Zone (6.19.0-beta3, contribution by PinkPawnRR 19.12.2026): the beasts of the zone you are in that teach a rank you have not
 -- learned - a rank above your highest, with Quality of Life "Also lower ranks" (petAlertLower) also a missing lower one, like the
 -- alert. tameable: only beasts up to your level; ignored: also abilities whose alert is off. Sorted by level, one entry per beast.
