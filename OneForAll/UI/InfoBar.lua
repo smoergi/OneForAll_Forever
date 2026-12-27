@@ -46,8 +46,24 @@ local function togglePanel(key)
   FLT:OpenPanel(key)
 end
 
--- class reagents (the one each class needs most); hunters: the ammo in the ammo slot
-local REAGENT = { WARLOCK = 6265, MAGE = 17020, PRIEST = 17029, DRUID = 17026, SHAMAN = 17030, ROGUE = 5140, PALADIN = 21177 }
+-- class reagents by the spells you know (6.22.0-beta7, user 25.12.2026: "es gibt aber teilweise mehr als eine reagent pro klasse" - a
+-- priest of 48 saw a red 0 for Sacred Candles, a level 56 reagent). Client table SpellReagents; the most important first. One group = one
+-- spell, highest rank first: { spell or { spells }, item }; the first you know counts. 0 = always. Hunters: the ammo (below)
+local REAGENTS = {
+  PRIEST = { { { 21564, 17029 }, { 21562, 17028 } }, { { { 27683, 27681 }, 17029 } }, { { 1706, 17056 } } },
+  MAGE = { { { 23028, 17020 } }, { { { 3561, 3562, 3563, 3565, 3566, 3567, 1297659 }, 17031 } },
+    { { { 10059, 11416, 11417, 11418, 11419, 11420 }, 17032 } }, { { { 130, 1302508 }, 17056 } } }, -- (Study, Slow Fall)
+  DRUID = { { { 21850, 17026 }, { 21849, 17021 } }, { { 20748, 17038 }, { 20747, 17037 }, { 20742, 17036 }, { 20739, 17035 }, { 20484, 17034 } } },
+  PALADIN = { { { { 25782, 25894, 25898, 25916, 25918 }, 21177 } }, { { 19752, 17033 } } },
+  SHAMAN = { { { { 20608, 21169 }, 17030 } }, { { 546, 17058 } }, { { 131, 17057 } } },
+  ROGUE = { { { { 1857, 1856 }, 5140 } }, { { 2094, 5530 } } },
+  WARLOCK = { { { 0, 6265 } }, { { 1122, 5565 } }, { { 18540, 16583 } } },
+}
+-- (English, until the game has loaded the item)
+local REAGENT_NAMES = { [17029] = "Sacred Candle", [17028] = "Holy Candle", [17056] = "Light Feather", [17020] = "Arcane Powder", [17031] = "Rune of Teleportation",
+  [17032] = "Rune of Portals", [17026] = "Wild Thornroot", [17021] = "Wild Berries", [17038] = "Ironwood Seed", [17037] = "Hornbeam Seed", [17036] = "Ashwood Seed",
+  [17035] = "Stranglethorn Seed", [17034] = "Maple Seed", [21177] = "Symbol of Kings", [17033] = "Symbol of Divinity", [17030] = "Ankh", [17058] = "Fish Oil",
+  [17057] = "Shiny Fish Scales", [5140] = "Flash Powder", [5530] = "Blinding Powder", [6265] = "Soul Shard", [5565] = "Infernal Stone", [16583] = "Demonic Figurine" }
 
 -- Elements -----------------------------------------------------------------------------------------------------------
 -- key, label (N), icon, events, tick (needs the 1 s ticker), text() -> string, tip(tt), click()
@@ -601,20 +617,76 @@ end
 
 IB.AmmoCount = function() return (ammo()) end -- the quiver / ammo pouch on the bag bar shows this too (QoL.lua, beta49)
 local reagentId -- the item the text was worked out for (icon and tooltip; beta48, user 09.11.: the icon of the ammo you have)
-add({ key = "reagent", label = N"Class reagent", icon = "Interface\\Icons\\INV_Misc_Dust_02", events = { "BAG_UPDATE_DELAYED", "UNIT_INVENTORY_CHANGED" },
+local function knows(sp)
+  if type(sp) == "table" then for _, s in ipairs(sp) do if knows(s) then return true end end return false end
+  return sp == 0 or (IsPlayerSpell and call(IsPlayerSpell, sp)) or (IsSpellKnown and call(IsSpellKnown, sp)) or false
+end
+-- the reagents your spells need now, the most important first; of = item -> the keys of its groups (a group's key = its lowest rank's item:
+-- the choice belongs to the spell and goes on with its next rank, Holy Candle -> Sacred Candle)
+local function needed()
+  local _, cls = UnitClass("player")
+  local out, of = {}, {}
+  for _, group in ipairs(REAGENTS[cls] or {}) do
+    for _, r in ipairs(group) do
+      if knows(r[1]) then
+        if not of[r[2]] then of[r[2]] = {}; out[#out + 1] = r[2] end
+        table.insert(of[r[2]], group[#group][2])
+        break
+      end
+    end
+  end
+  return out, of
+end
+local function picks() local c = type(OneForAllCharDB) == "table" and OneForAllCharDB.infoReagents; return type(c) == "table" and c or nil end
+-- what stands on the bar: your choice (this character) as far as your spells need it, else the first
+local function shownReagents()
+  local all, of = needed()
+  local p, out, own = picks() or {}, {}, {}
+  for _, id in ipairs(all) do
+    for _, k in ipairs(of[id]) do if p[k] and not own[id] then own[id] = true; out[#out + 1] = id end end
+  end
+  if #out == 0 then out[1] = all[1] end
+  return out, all, of, own -- own = the chosen ones (empty: automatic)
+end
+IB.Reagents = shownReagents -- tests
+local function reagentIcon(id) return itemInstant and select(5, itemInstant(id)) or nil end
+local function reagentName(id)
+  return call(C_Item and C_Item.GetItemNameByID or GetItemInfo, id) or (REAGENT_NAMES[id] and (FLT.Name and FLT.Name(REAGENT_NAMES[id]) or REAGENT_NAMES[id])) or "?"
+end
+local function reagentCount(id) local n = call(itemCount, id) or 0; return n < 10 and ("|cffff4040" .. n .. "|r") or tostring(n), n end
+add({ key = "reagent", label = N"Class reagent", icon = "Interface\\Icons\\INV_Misc_Dust_02", events = { "BAG_UPDATE_DELAYED", "UNIT_INVENTORY_CHANGED", "SPELLS_CHANGED" },
   text = function()
     local _, cls = UnitClass("player")
-    local n
-    if cls == "HUNTER" then n, reagentId = ammo()
-    elseif REAGENT[cls] then reagentId = REAGENT[cls]; n = call(itemCount, reagentId) or 0 end
-    if not n then return grey("-") end
-    return n < 10 and ("|cffff4040" .. n .. "|r") or tostring(n)
+    if cls == "HUNTER" then
+      local n
+      n, reagentId = ammo()
+      return n < 10 and ("|cffff4040" .. n .. "|r") or tostring(n)
+    end
+    local list = shownReagents()
+    reagentId = list[1]
+    if not reagentId then return grey("-") end
+    local s = reagentCount(reagentId)
+    for i = 2, #list do -- more than one: each with its icon
+      local ic = reagentIcon(list[i])
+      s = s .. "  " .. (ic and ("|T" .. ic .. ":14:14:0:0:64:64:5:59:5:59|t ") or "") .. (reagentCount(list[i]))
+    end
+    return s
   end,
   iconFn = function() return reagentId and itemInstant and select(5, itemInstant(reagentId)) end,
   tip = function(tt)
-    local id = reagentId
-    local name = id and call(C_Item and C_Item.GetItemNameByID or GetItemInfo, id)
-    tt:AddLine(name or L["Ammunition"], 1, 1, 1)
+    local _, cls = UnitClass("player")
+    if cls == "HUNTER" then
+      local id = reagentId
+      local name = id and call(C_Item and C_Item.GetItemNameByID or GetItemInfo, id)
+      tt:AddLine(name or L["Ammunition"], 1, 1, 1)
+      return
+    end
+    local _, all = shownReagents()
+    for _, id in ipairs(all) do
+      local ic = reagentIcon(id)
+      tt:AddDoubleLine((ic and ("|T" .. ic .. ":14:14:0:0:64:64:5:59:5:59|t ") or "") .. reagentName(id), (reagentCount(id)), 1, 1, 1, 1, 1, 1)
+    end
+    if #all == 0 then tt:AddLine(L["None of your spells needs a reagent yet."], 0.8, 0.8, 0.8, true) end
   end })
 
 local function guildOnline()
@@ -1364,7 +1436,7 @@ local function fillMenu(m, opts, wrap)
   for i, o in ipairs(opts) do
     local r = m.rows[i]
     if not r then
-      r = CreateFrame("Button", nil, m); r:SetHeight(22)
+      r = CreateFrame("Button", nil, m); r:SetHeight(22); r.new = false
       local hi = r:CreateTexture(nil, "HIGHLIGHT"); hi:SetAllPoints(); hi:SetColorTexture(skin(0.90, 0.66, 0.22, 0.18))
       r.text = FLT.NewFS(r, nil, "OVERLAY", "GameFontHighlight"); r.text:SetPoint("LEFT", 22, 0)
       r.check = r:CreateTexture(nil, "OVERLAY"); r.check:SetSize(14, 14); r.check:SetPoint("LEFT", 5, 0)
@@ -1378,7 +1450,9 @@ local function fillMenu(m, opts, wrap)
     end
     r.opt = o
     r.text:SetText(o.label)
-    local need = (r.text:GetStringWidth() or 0) + 22 + (o.sub and 28 or 12)
+    if o.new and not r.new and UI.NewMark then r.new = UI.NewMark(r, string.format(L["New in OneForAll %s."], o.new)); r.new:SetPoint("RIGHT", -22, 0) end
+    if r.new then r.new:SetShown(o.new and true or false) end
+    local need = (r.text:GetStringWidth() or 0) + 22 + (o.sub and 28 or 12) + (o.new and 18 or 0)
     if need > w then w = math.ceil(need) end
     if o.icon then r.check:SetTexture(o.icon); r.check:SetAlpha(o.checked and 1 or 0.45); r.check:Show()
     else r.check:SetTexture("Interface\\Buttons\\UI-CheckBox-Check"); r.check:SetAlpha(1); r.check:SetShown(o.checked and true or false) end
@@ -1439,6 +1513,22 @@ IB._goldChars = goldChars -- tests
 local function hideSub() if subMenu then subMenu:Hide() end end
 local function fillSub()
   local ch, opts = chosenSet(), {}
+  if subKind == "#reagent" then -- which class reagents stand on the bar, for this character; none ticked = automatic
+    local _, all, of, own = shownReagents()
+    opts[1] = { key = "auto", label = L["Automatic"], checked = next(own) == nil, pick = function()
+      if type(OneForAllCharDB) == "table" then OneForAllCharDB.infoReagents = nil end
+      IB.Refresh("reagent"); fillSub(); fillMain() end }
+    for _, id in ipairs(all) do
+      opts[#opts + 1] = { key = id, label = reagentName(id), checked = own[id], pick = function()
+        if type(OneForAllCharDB) ~= "table" then return end
+        local t = type(OneForAllCharDB.infoReagents) == "table" and OneForAllCharDB.infoReagents or {}
+        for _, k in ipairs(of[id]) do t[k] = not own[id] or nil end
+        OneForAllCharDB.infoReagents = next(t) and t or nil
+        IB.Refresh("reagent"); fillSub(); fillMain() end }
+    end
+    fillMenu(subMenu, opts)
+    return
+  end
   if subKind == "#gold" then -- a click takes the character off the list (he comes back when he logs in again)
     for _, c in ipairs(goldChars()) do
       opts[#opts + 1] = { key = c.key, label = c.label, pick = function()
@@ -1479,6 +1569,9 @@ fillMain = function()
   end
   if ch.gold and #goldChars() > 0 then
     opts[#opts + 1] = { key = "#gold", label = L["Remove a character from the gold list"], sub = true, hover = showSub, pick = showSub }
+  end
+  if ch.reagent and #(select(2, shownReagents())) > 1 then
+    opts[#opts + 1] = { key = "#reagent", label = L["Choose the class reagents"], sub = true, new = "6.22.0", hover = showSub, pick = showSub }
   end
   for _, sub in ipairs({ { "#blizz", N"Blizzard" }, { "#tabs", N"Addon tabs" }, #ldbElements() > 0 and { "#ldb", N"Other addons" } or nil }) do
     local n = 0; for _, k in ipairs(subKeys(sub[1])) do if ch[k] then n = n + 1 end end

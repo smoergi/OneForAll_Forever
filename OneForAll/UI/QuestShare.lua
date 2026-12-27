@@ -70,11 +70,15 @@ local SM_WINGS = {
   ["Hall of Binding"] = "ubrs", ["The Rookery"] = "ubrs", ["Hall of Blackhand"] = "ubrs", ["Blackrock Stadium"] = "ubrs",
   ["Dragonspire Hall"] = "ubrs",
 }
+-- 6.22.0-beta1 (Discord beregor.1981 "in SM it tends to show the wrong dungeon map"): the wing of the last room with a known name in this
+-- instance, for the corridors after it
+local roomWing, roomInst
 local function findCurrentDungeon()
   if not IsInInstance then return nil end
   local inInstance, instanceType = IsInInstance()
-  if not inInstance or (instanceType ~= "party" and instanceType ~= "raid") then return nil end
+  if not inInstance or (instanceType ~= "party" and instanceType ~= "raid") then roomWing = nil; return nil end
   local name, _, _, _, _, _, _, instanceID = GetInstanceInfo()
+  if roomInst ~= instanceID then roomWing, roomInst = nil, instanceID end
   local wanted = normalize(name)
   -- Scarlet Monastery wings share one instance ID: tell them apart by the map.
   local uiMap = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
@@ -90,13 +94,15 @@ local function findCurrentDungeon()
       if d.uiMaps and uiMap then
         for _, m in ipairs(d.uiMaps) do if m == uiMap then return d, true end end
       end
-      if wing and d.key == wing then return d, true end
+      if wing and d.key == wing then roomWing = d; return d, true end
       byID = byID or d
     end
   end
   if byID then
     -- not sure (a corridor without a known place name, another language): the wing the dungeon tracker found by the creatures
     -- you saw (above), or the wing of its open run (6.2.15-beta3)
+    -- 3rd value: a room told it, more than a guess (FLT.DungeonToOpen, the small map)
+    if roomWing then return roomWing, false, true end
     return tw or byID, false
   end
   for _, d in ipairs(FLT.DUNGEONS or {}) do
@@ -118,9 +124,11 @@ FLT.FindCurrentDungeon = findCurrentDungeon
 -- shows a dungeon with the same instance ID (another Scarlet Monastery wing), that one stays (6.2.11-beta23, Discord wzrdx
 -- 17.11.: Library / Armory - every reopen jumped back to Graveyard)
 function FLT.DungeonToOpen()
-  local d, sure = findCurrentDungeon()
-  if d and not sure then
+  local d, sure, room = findCurrentDungeon()
+  if d and not sure and not room then
     local cur = FLT.UI and FLT.UI.SelectedDungeon and FLT.UI.SelectedDungeon()
+    if cur and cur.instanceID and cur.instanceID == d.instanceID then return cur end
+    cur = FLT.MiniDungeonShown and FLT.MiniDungeonShown() -- (the small map's wing, last shown)
     if cur and cur.instanceID and cur.instanceID == d.instanceID then return cur end
   end
   return d

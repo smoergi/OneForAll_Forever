@@ -275,8 +275,7 @@ function UI.CreateGearSetView(body)
     local cur = draft.items[b.slot]
     local list = {}
     if cur then list[1] = {} end -- (no link: empties the slot)
-    local curSig = cur and GV.ItemSig(cur)
-    for _, c in ipairs(candidates(b.slot)) do if GV.ItemSig(c.link) ~= curSig then list[#list + 1] = c end end
+    for _, c in ipairs(candidates(b.slot)) do if not (cur and GV.SameItem(c.link, cur)) then list[#list + 1] = c end end
     if #list == 0 then fly:Hide(); return end
     for _, fb in ipairs(fly.buttons) do fb:Hide() end
     for i, c in ipairs(list) do
@@ -284,7 +283,7 @@ function UI.CreateGearSetView(body)
       fb.link, fb.where = c.link, c.where
       fb.icon:SetTexture(c.link and itemIcon(c.link) or "Interface\\PaperDoll\\UI-Backpack-EmptySlot")
       FLT.Desat(fb.icon, not c.link)
-      local best = c.link and b.better and GV.ItemSig(c.link) == GV.ItemSig(b.better)
+      local best = c.link and b.better and GV.SameItem(c.link, b.better)
       if best and not fb.up then
         fb.up = fb:CreateTexture(nil, "OVERLAY", nil, 7); fb.up:SetSize(15, 15); fb.up:SetPoint("TOPLEFT", 1, -1)
         FLT.SetTex(fb.up, UI.ASSET_ROOT .. "icon_arrow_up")

@@ -149,15 +149,18 @@ FLT.DUNGEON_KEYS = {
   -- Zul'Farrak (6.12.0-beta3, user 08.12.2026: "das wuerde ich auf jeden fall in irgendeiner form uebernehmen. das ist eine
   -- questchain die viele spieler interessiert"): the Mallet of Zul'Farrak summons
   -- Gahz'rilla. No quests, three steps; our own texts, Qiaga's position from QuestieDB (NPC 7996), item IDs 9241 / 9240.
+  -- 6.22.0-beta5 (user 25.12.2026: "noch in prepare aufnehmen als optional"): summons = the boss it calls, prepFor = its quest: the steps with items (any one in the bags = done) are optional steps
+  -- of the quest preparation (UI/QuestPrep.lua). The altar: QuestieDB object 142180.
   ["Zul'Farrak"] = {
     {
       item = 9240,
       name = "Mallet of Zul'Farrak",
       required = false,
+      summons = "Gahz'rilla", prepFor = 2770,
       summary = "Rings the gong at the pool in Zul'Farrak and summons the boss Gahz'rilla. One Mallet in the group is enough.",
       steps = {
-        { name = "Sacred Mallet", pickup = "Qiaga the Keeper, The Hinterlands (48.6, 68.2)", objective = "Kill Qiaga the Keeper at the top of the Altar of Zul in The Hinterlands and loot the Sacred Mallet. She is a level 50 elite among level 45-50 trolls: bring help." },
-        { name = "Mallet of Zul'Farrak", pickup = "The altar at the top of Jintha'Alor, The Hinterlands", objective = "Carry the Sacred Mallet up through the troll city Jintha'Alor to the altar at its very top and use it there: it becomes the Mallet of Zul'Farrak." },
+        { name = "Sacred Mallet", items = { 9241, 9240 }, pickup = "Qiaga the Keeper, The Hinterlands (48.6, 68.2)", objective = "Kill Qiaga the Keeper at the top of the Altar of Zul in The Hinterlands and loot the Sacred Mallet. She is a level 50 elite among level 45-50 trolls: bring help." },
+        { name = "Mallet of Zul'Farrak", items = { 9240 }, noTarget = true, pickup = "Altar at the top of Jintha'Alor, The Hinterlands (59.7, 77.8)", objective = "Carry the Sacred Mallet up through the troll city Jintha'Alor to the altar at its very top and use it there: it becomes the Mallet of Zul'Farrak." },
         { name = "Ring the gong", pickup = "Gong of Zul'Farrak, inside Zul'Farrak", objective = "Use the Mallet of Zul'Farrak at the gong by the pool inside Zul'Farrak to summon Gahz'rilla. You keep the Mallet." },
       },
     },
@@ -210,6 +213,40 @@ FLT.DUNGEON_KEYS = {
         { quest = 545, name = "Dalaran Patrols", level = 35, requires = 30, faction = "Horde", pickup = "Magus Wordeen Voidglare, Hillsbrad Foothills (61.6, 20.9)", objective = "Kill 6 Dalaran Summoners and 12 Elemental Slaves, then return to Magus Voidglare in Tarren Mill.", turnin = "Magus Wordeen Voidglare, Hillsbrad Foothills (61.6, 20.9)", map = {mapID=1424, x=61.6, y=20.9} },
         { quest = 92434, name = "Blood in the Streets", level = 34, requires = 30, faction = "Horde", pickup = "Magus Wordeen Voidglare, Hillsbrad Foothills (61.6, 20.9)", objective = "Find a way into Dalaran along the Lordamere Lake.", turnin = "Image of Archmage Modera, Alterac Mountains (14.3, 59.6)", map = {mapID=1424, x=61.6, y=20.9} },
         { quest = 96984, name = "Heart of Disruption", level = 33, requires = 24, faction = "Horde", pickup = "Image of Archmage Modera, Alterac Mountains (14.3, 59.6)", objective = "Accept this quest: the Dalaran Sewer Key comes with it.", turnin = "Magus Wordeen Voidglare, Hillsbrad Foothills", map = {mapID=1416, x=14.3, y=59.6} },
+      },
+    },
+    -- 6.22.0-beta7 (user 25.12.2026: "kannst du pruefen ob es noch weitere solcher quests gibt"): the secret boss, like the Mallet. Items
+    -- 276561 / 275989 from the client; the places from several Forever guides, our own texts. prepLevel = without a quest: a step of the
+    -- quest preparation from this level on
+    {
+      item = 275989,
+      name = "Tome of Dalaran",
+      required = false, new = "6.22.0",
+      summons = "Lyn the Ignored", prepLevel = 28,
+      summary = "Summons the secret boss Lyn the Ignored in the sewers of the City of Dalaran. It starts with a book in Shadowfang Keep; one Tome in the group is enough.",
+      steps = {
+        { name = "Black Tome", items = { 276561, 275989 }, noTarget = true, pickup = "Arugal's room, inside Shadowfang Keep", map = {mapID=1421, x=44.8, y=67.8}, objective = "Defeat Archmage Arugal in Shadowfang Keep, go up the stairs at the back of his room and take the Black Tome from the table." },
+        { name = "Tome of Dalaran", items = { 275989 }, noTarget = true, pickup = "Ambermill Leyline Focus, Silverpine Forest (63.4, 64.3)", map = {mapID=1421, x=63.4, y=64.3}, objective = "Use the Black Tome at the Leyline Focus, a blue crystal next to Archmage Ataeric in the town hall of Ambermill: it becomes the Tome of Dalaran." },
+        { name = "Summon Lyn the Ignored", pickup = "Summoning circle, inside City of Dalaran", objective = "In the sewers go past Atrexis the Grave Knight. Do not take the ramp on the right: go straight on into the small room and use the Tome of Dalaran at the circle on the floor." },
+      },
+    },
+  },
+  -- Shaper's Terrace (6.22.0-beta7): 15 Power Crystals of a colour for each of the four consoles. all = every step's item in its count
+  -- makes the key complete (FLT.KeyDone); noAttune = used up in every run, not on the Attunements page
+  ["Shaper's Terrace"] = {
+    {
+      item = 11186,
+      name = "Power Crystals",
+      required = false, new = "6.22.0", all = true, noAttune = true, runLabel = true,
+      summons = "Cinder, Snowtalon, Vitrix, Bolt", prepLevel = 55, zone = "Un'Goro Crater",
+      place = "Crystals all over Un'Goro Crater",
+      summary = "Four consoles inside take 15 Power Crystals of one colour each and summon a boss. After all four the last boss, Nanaya, can be called. One player must carry all 15 of a colour; the group can share the colours. The crystals lie all over Un'Goro Crater, some also inside the dungeon.",
+      steps = {
+        { name = "Red Power Crystal", items = { 11186 }, count = 15, pickup = "Crystals all over Un'Goro Crater", objective = "15 Red Power Crystals for the red console: summons Cinder." },
+        { name = "Blue Power Crystal", items = { 11184 }, count = 15, pickup = "Crystals all over Un'Goro Crater", objective = "15 Blue Power Crystals for the blue console: summons Snowtalon." },
+        { name = "Green Power Crystal", items = { 11185 }, count = 15, pickup = "Crystals all over Un'Goro Crater", objective = "15 Green Power Crystals for the green console: summons Vitrix." },
+        { name = "Yellow Power Crystal", items = { 11188 }, count = 15, pickup = "Crystals all over Un'Goro Crater", objective = "15 Yellow Power Crystals for the yellow console: summons Bolt." },
+        { name = "Call Nanaya", pickup = "Pillar of Assimilation, inside Shaper's Terrace", objective = "After all four consoles use the Titan Panel at the Pillar of Assimilation to call the last boss, Nanaya." },
       },
     },
   },

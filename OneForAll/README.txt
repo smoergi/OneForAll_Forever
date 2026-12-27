@@ -74,6 +74,49 @@ and add the file to OneForAll.toc before UI\MainFrame.lua.
 Changelog (newest first)
 ========================
 
+6.22.0 - Tier 0.5 quests with their costs, quest preparation checked
+================================================
+Armory
+- Dungeon Sets > "T0.5 quests": the whole Tier 0.5 chain of every class in four stages - the pieces to hand in and to get, every quest
+  with its state and place, the gold and materials you still need with auction prices (Auctionator or TSM), the total and a shopping list.
+- The buttons of the dungeon sets name their tier: Dungeon 1 (T0), Dungeon 2 (T0.5).
+
+Quest preparation
+- Checked for every dungeon, race and class. Missing chains and steps added: Blackmaw Reclamation, Ramstein, Thrall Needs to Know, The
+  Darkreaver Menace (Alliance), A Wee Bit O' Necromancy, Ancient Equine Spirit, Kharan's Tale and more. Lead-ins that are not required
+  are marked optional.
+- New optional steps for bosses you can summon: the Mallet of Zul'Farrak (Gahz'rilla), the Tome of Dalaran (Lyn the Ignored) and the 15
+  Power Crystals of each colour (Shaper's Terrace). Finished steps get a green tick. They are under Key in the dungeon too.
+- Quests that only open after a run are named at the foot of the list. Steps you can take together are listed together, quest
+  steps inside a dungeon no longer show up.
+- Tabetha's Task (Zul'Farrak) is only listed for mages; other classes get Tiara of the Deep from Tabetha directly.
+
+Info bar
+- Class reagent: shows the reagent your spells really need. The tooltip lists all reagents of your spells; when they need more than one,
+  right-click > "Choose the class reagents" puts several on the bar, for each character.
+
+Professions
+- Skill-Up Helper and skill-up chances: the Legacy perk Working Overtime counts now (your rank is read by itself), so the plan asks for
+  fewer crafts and materials.
+- Sovik in Orgrimmar sells Schematic: Thorium Widget and Thorium Grenade.
+
+Fixes
+- The skill a herb or ore vein needs showed in its tooltip only the first time you pointed at it.
+- The small dungeon map jumped to another wing in Dire Maul and Scarlet Monastery.
+- Gear sets took "of Magic" and "of Healing" of the same item for one item. If a set holds the wrong one, pick it there once more.
+- The bags full helper offered items a running quest still needs (Goretusk Liver).
+- "Cheap Upgrade Scan complete" came two or three times after one scan.
+- The rested XP of your other characters stopped at 150 % with the Legacy perk Well Rested.
+- The professions overview ran out of the window with more than four professions.
+- "Short green stats" mixed up enchants with two stats.
+- Class, profession and "not in WoW Forever yet" of some dungeon quests were ignored, so they showed as available to everyone.
+- Skyborne could not see some quests made for certain races.
+- Minimum levels of 14 dungeon quests, and quest givers that stand outside the dungeon.
+
+Data
+- Stat weights from Geared Forever 1.6.3: Crit, Haste and mana per 5 seconds count more for the healing specs.
+- Quest data and BiS lists updated.
+
 6.21.0 - All bosses in one list, recipe vendors on the map
 ================================================
 Dungeons & Raids

@@ -188,6 +188,12 @@ local function nodeSetup()
   if nodeHooked or not QoL.Get("nodeSkillTip") or not (GameTooltip and GameTooltip.HookScript) then return end
   nodeHooked = true
   GameTooltip:HookScript("OnShow", function(tt) FLT.SafeCall("NodeTip", nodeTip, tt) end)
+  -- 6.22.0-beta1 (Discord starlynk, seekay1: "only works for the first hover"): off the node and back while the tooltip still fades out,
+  -- the game fills the shown tooltip anew - no OnShow. Its own call after every world object's tooltip comes each time
+  local P, T = TooltipDataProcessor, Enum and Enum.TooltipDataType
+  if P and P.AddTooltipPostCall and T and T.Object then
+    P.AddTooltipPostCall(T.Object, function(tt) if tt == GameTooltip then tt._ofaNode = nil; FLT.SafeCall("NodeTip", nodeTip, tt) end end)
+  end
   GameTooltip:HookScript("OnTooltipCleared", function(tt) tt._ofaNode = nil end)
   GameTooltip:HookScript("OnHide", function(tt) tt._ofaNode = nil end)
 end

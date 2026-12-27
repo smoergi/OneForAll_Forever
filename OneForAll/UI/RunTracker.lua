@@ -297,7 +297,27 @@ local function buildSiblings(d)
   end
 end
 local function wingReset(c)
-  if wingRun ~= c then wipe(wingScore); wipe(wingSeen); wipe(wingFirst); wingRun = c; RT.wing = nil end
+  if wingRun ~= c then wipe(wingScore); wipe(wingSeen); wipe(wingFirst); wingRun = c end
+end
+-- RT.wing = the wing you are in on THIS visit, for the maps (6.22.0-beta1, Discord theboss1369, beregor.1981: out of Graveyard / Dire Maul
+-- North with a boss dead and into another wing, the old run's wing stayed "sure" - against rooms and creatures). It starts unknown each
+-- time you come in; 2 points of one wing's creatures in a row tell it, 3 change it (mobs of the wing below show through the floor), a
+-- boss killed or the wing picked by hand too. The run itself keeps its own rules (below)
+local hereKey, hereN, hereSeen, herePicked = nil, 0, {}, nil
+local function setHere(d, picked)
+  herePicked = picked or herePicked
+  if RT.wing == d then return end
+  RT.wing = d
+  if FLT.FollowDungeonMap then FLT.SafeCall("DungeonMap", FLT.FollowDungeonMap) end -- (the small map)
+end
+local function hereReset() RT.wing, hereKey, herePicked = nil, nil, nil end
+local function hereSign(k, npc, weight)
+  if herePicked then return end
+  if k ~= hereKey then hereKey, hereN = k, 0; wipe(hereSeen) end
+  local had = hereSeen[npc] or 0
+  if had >= weight then return end
+  hereN = hereN + weight - had; hereSeen[npc] = weight
+  if hereN >= (RT.wing and 3 or 2) then setHere(dungeonByKey(k)) end
 end
 -- the run goes over to wing nd: renamed while no boss is dead, else a new run in the same copy from t0
 local function toWing(nd, t0, manual)
@@ -317,7 +337,7 @@ local function toWing(nd, t0, manual)
   end
   if manual then c.manual = true end
   wipe(wingFirst) -- the next change of wing counts from then on
-  RT.active, RT.wing = nd, nd
+  RT.active = nd; setHere(nd, manual)
   buildNames(nd); buildSiblings(nd)
   if RT.Show then RT.Show() end
   if RT.onChange then RT.onChange() end
@@ -331,7 +351,7 @@ function RT.NewRun()
   if c then close(c) end
   visitT0 = now()
   c = start(d, visitT0)
-  RT.uid, RT.wing = nil, nil
+  RT.uid = nil; hereReset()
   wingReset(c)
   buildNames(d)
   if RT.Show then RT.Show() end
@@ -341,16 +361,13 @@ local function wingSign(npc, weight)
   local k = wingT and npc and wingT[npc]
   local d, c = RT.active, current()
   if not (k and d and c) or RT.testRun then return end
-  wingReset(c)
+  wingReset(c); hereSign(k, npc, weight)
   if (wingSeen[npc] or 0) >= weight then return end
   wingScore[k] = (wingScore[k] or 0) + weight - (wingSeen[npc] or 0)
   wingSeen[npc] = weight
   if weight >= 2 and k ~= d.key and not wingFirst[k] then wingFirst[k] = now() end
   local mine = (wingScore[d.key] or 0)
-  if k == d.key then
-    if mine >= 2 then RT.wing = d end
-    return
-  end
+  if k == d.key then return end
   if wingScore[k] < 2 or wingScore[k] <= mine or next(c.kills) or c.manual then return end
   toWing(dungeonByKey(k))
 end
@@ -363,16 +380,16 @@ end
 function RT.PickWing(o)
   local c = current()
   if not (o and c and RT.active) or RT.testRun then return end
-  if o.key == RT.active.key then c.manual = true; RT.wing = o; return end
+  if o.key == RT.active.key then c.manual = true; setHere(o, true); return end
   toWing(o, now(), true)
 end
--- the dungeon of this instance ID the tracker shows (sure = found by the creatures or chosen), else the one of its open run
--- (sure when it was chosen by hand)
+-- the wing of this instance ID you are in (sure = RT.wing), else the one of the run - a guess
 function RT.WingDungeon(inst)
   local d, c = RT.active, not RT.testRun and current()
-  if d and d.instanceID == inst then return d, RT.wing == d or (c and c.manual and c.key == d.key) or false end
+  if d and RT.wing and RT.wing.instanceID == inst then return RT.wing, true end
+  if d and d.instanceID == inst then return d, false end
   local cd = c and dungeonByKey(c.key)
-  if cd and cd.instanceID == inst and now() - (c.last or 0) < RESUME then return cd, c.manual and true or false end
+  if cd and cd.instanceID == inst and now() - (c.last or 0) < RESUME then return cd, false end
 end
 -- a unit you target, mouse over or see on a nameplate: the copy's ID; a boss's name in the client's language; a boss lying dead
 -- counts as killed (killed out of range, no event came); a rare boss seen alive lights up (user 23.11.)
@@ -420,7 +437,7 @@ local function enter(d)
   if not c.done then c.t1 = nil end -- back in (a finished run keeps its time)
   c.last = now()
   wingT = FLT.DUNGEON_WINGS and d.instanceID and FLT.DUNGEON_WINGS[d.instanceID]
-  RT.wing = ((c.manual and c.key == d.key) or (wingRun == c and (wingScore[d.key] or 0) >= 2)) and d or nil
+  hereReset()
   buildSiblings(d)
   RT.active, RT.uid, RT.closed = d, nil, nil -- X hides it only while you are inside (user 23.11.: "geht man raus und wieder rein, sollte er wieder kommen")
   buildNames(d)
@@ -449,7 +466,10 @@ local function check()
   local inInst, kind
   if IsInInstance then inInst, kind = IsInInstance() end
   local d, sure
-  if inInst and (kind == "party" or kind == "raid") and FLT.FindCurrentDungeon then d, sure = FLT.FindCurrentDungeon() end
+  if FLT.FindCurrentDungeon then
+    d, sure = FLT.FindCurrentDungeon() -- (asked outside too: it forgets the last room's wing there)
+    if not (inInst and (kind == "party" or kind == "raid")) then d, sure = nil, nil end
+  end
   if d then
     -- a wing known only now (a room's name came later): the run moves to it while nothing is dead. A guess (no room name)
     -- never moves it (6.2.15-beta3)
@@ -487,6 +507,7 @@ kill = function(name, npc, late, boss)
   if b and c.kills[b.name] and not late and visit and not visitKills[b.name] then c = splitRun(c, d) end
   if b and not c.kills[b.name] then
     visitKills[b.name] = true
+    if RT.active and not RT.testRun then setHere(RT.active) end -- (a boss of this wing dead: here)
     clockOn(c)
     c.kills[b.name] = RT.Duration(c)
     -- the group's killing blow on it (PARTY_KILL) came just before and counted as a mob

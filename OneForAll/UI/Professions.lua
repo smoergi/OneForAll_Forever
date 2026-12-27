@@ -767,6 +767,9 @@ local function createProfessionPanel(parent)
   -- Nearest trainers: for every profession the closest friendly trainer on your
   -- continent (QuestieDB Forever positions, Data\ProfessionTrainers.lua) with a Map button.
   local layoutTrainers
+  -- 6.22.0-beta1 (Discord veryberry101312): with two rows of own professions the trainers ran out of the window - everything a bit tighter
+  local tight=false
+  local function rowStep() return tight and 43 or 48 end
   local TRAINER_ORDER={N"Alchemy",N"Blacksmithing",N"Enchanting",N"Engineering",N"Leatherworking",N"Tailoring",N"Cooking",N"First Aid",N"Fishing",N"Herbalism",N"Mining",N"Skinning"}
   local trainerTitle=sectionTitle(L["Nearest trainers"],-520)
   local trainerBox=CreateFrame("Frame",nil,homeView); trainerBox:SetSize(784,4*24+12)
@@ -807,10 +810,12 @@ local function createProfessionPanel(parent)
   end
   layoutTrainers=function(top)
     trainerTitle:ClearAllPoints(); trainerTitle:SetPoint("TOPLEFT",8,top)
+    local rh=tight and 21 or 24
+    trainerBox:SetHeight(4*rh+12)
     trainerBox:ClearAllPoints(); trainerBox:SetPoint("TOPLEFT",8,top-26)
     -- the navigation ends level with the trainer box on the overview (user 22.10.)
     nav:SetHeight(math.max(navMinH or 300, 26-top+trainerBox:GetHeight()))
-    for i,r in ipairs(trainerRows) do r:ClearAllPoints(); r:SetPoint("TOPLEFT",8+((i-1)%3)*258,-6-math.floor((i-1)/3)*24) end
+    for i,r in ipairs(trainerRows) do r:ClearAllPoints(); r:SetPoint("TOPLEFT",8+((i-1)%3)*258,-6-math.floor((i-1)/3)*rh) end
   end
   local worldCache={}
   local function worldPos(map,x,y)
@@ -856,11 +861,11 @@ local function createProfessionPanel(parent)
 
   local function layoutAll(top)
     allTitle:ClearAllPoints(); allTitle:SetPoint("TOPLEFT",8,top)
-    for i,t in ipairs(allOrder) do t:ClearAllPoints(); t:SetPoint("TOPLEFT",8+((i-1)%4)*198,top-28-math.floor((i-1)/4)*48) end
-    local oy=top-28-nRows*48-4
+    for i,t in ipairs(allOrder) do t:ClearAllPoints(); t:SetPoint("TOPLEFT",8+((i-1)%4)*198,top-28-math.floor((i-1)/4)*rowStep()); t:SetHeight(rowStep()-6) end
+    local oy=top-28-nRows*rowStep()-4
     otherTitle:ClearAllPoints(); otherTitle:SetPoint("TOPLEFT",8,oy)
     campTile:ClearAllPoints(); campTile:SetPoint("TOPLEFT",8,oy-28)
-    if layoutTrainers then layoutTrainers(oy-28-42-10) end
+    if layoutTrainers then layoutTrainers(oy-28-42-(tight and 5 or 10)) end
   end
   FLT.SetTex(campTile.icon, "Interface\\Icons\\Spell_Fire_Fire"); campTile.name:SetText(L["Camping Buffs"])
   campTile.sub:SetText(L["Campsite objects of every profession"])
@@ -888,11 +893,12 @@ local function createProfessionPanel(parent)
     -- own professions
     local own=playerProfessions()
     for _,t in ipairs(ownTiles) do t:Hide() end
+    tight=#own>4
     for i,pr in ipairs(own) do
       if i>8 then break end
       local t=ownTiles[i]
       if not t then t=makeTile(190); ownTiles[i]=t end
-      t:ClearAllPoints(); t:SetPoint("TOPLEFT",8+((i-1)%4)*198,-74-math.floor((i-1)/4)*48)
+      t:ClearAllPoints(); t:SetPoint("TOPLEFT",8+((i-1)%4)*198,-74-math.floor((i-1)/4)*rowStep()); t:SetHeight(rowStep()-6)
       FLT.SetTex(t.icon, picon(pr.name)); t.name:SetText(L[pr.name])
       local sk=pr.rank and (pr.rank..(pr.max and ("/"..pr.max) or ""))
       local known,total=recipeSummary(pr.name)
@@ -909,7 +915,7 @@ local function createProfessionPanel(parent)
     end
     ownNone:SetShown(#own==0)
     local ownRows=math.max(1,math.ceil(math.min(#own,8)/4))
-    layoutAll(-74-ownRows*48-10)
+    layoutAll(-74-ownRows*rowStep()-(tight and 5 or 10))
     updateTrainers()
     -- all professions
     for profession,t in pairs(allTiles) do

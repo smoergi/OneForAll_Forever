@@ -385,6 +385,10 @@ local function refreshGuide()
   if not (guide and guide:IsShown() and gplan) then return end
   for i = 1, used do rows[i]:Hide() end
   used = 0
+  if gplan.overtime ~= SU.Overtime() then -- (Legacy points set or taken back: the plan's numbers with the new chances)
+    local np = SU.Plan(gprof, { from = state(gprof).skill or gplan.from, to = gplan.to, ah = on("ah"), vendor = on("vendor") })
+    if np then gplan = np end
+  end
   local plan, prof = gplan, gprof
   local p = state(prof)
   local skill = p.skill or plan.from
@@ -629,7 +633,7 @@ local function createGuide()
   guide:SetScript("OnShow", function(self)
     self:RegisterEvent("BAG_UPDATE_DELAYED")
     -- beta27 (user 12.11.: learned Runed Truesilver Rod, no check until the profession window is opened)
-    pcall(self.RegisterEvent, self, "LEARNED_SPELL_IN_TAB"); pcall(self.RegisterEvent, self, "NEW_RECIPE_LEARNED")
+    pcall(self.RegisterEvent, self, "LEARNED_SPELL_IN_TAB"); pcall(self.RegisterEvent, self, "NEW_RECIPE_LEARNED"); pcall(self.RegisterEvent, self, "TRAIT_CONFIG_UPDATED")
     local w = type(OneForAllDB) == "table" and OneForAllDB.window
     local sc = w and tonumber(w.scale)
     if sc and sc > 0 then self:SetScale(sc) end
@@ -845,6 +849,8 @@ function UI.CreateSkillUpPage(parent)
   tResale.value:SetTextColor(0.62, 0.62, 0.62)
   layoutTiles()
   local note = FLT.NewFS(f, nil, "OVERLAY", "GameFontDisableSmall"); note:SetPoint("TOPLEFT", 12, -234); note:SetPoint("RIGHT", f, "RIGHT", -10, 0)
+  local noteNew = UI.NewMark and UI.NewMark(f, string.format(L["New in OneForAll %s."], "6.22.0")) -- Working Overtime
+  if noteNew then noteNew:SetPoint("RIGHT", note, "LEFT", 1, 0); noteNew:Hide() end
   note:SetJustifyH("LEFT")
   local open = UI.GoldButton(f, L["Open guide"], 120, 24, nil, 12); open:SetPoint("TOPRIGHT", -10, -2)
   open.wantGreen = true; open:SetGreen(true) -- 6.2.12-beta17 (user 18.11.: it did not catch the eye); grey while there is no plan
@@ -955,7 +961,7 @@ function UI.CreateSkillUpPage(parent)
     empty:SetText("")
     if not plan then
       for _, t in ipairs(tiles) do t.value:SetText("-"); t.tip = nil end
-      note:SetText(""); open:SetLook(false)
+      note:SetText(""); if noteNew then noteNew:Hide() end; open:SetLook(false)
       child:SetHeight(1)
       return
     end
@@ -974,7 +980,10 @@ function UI.CreateSkillUpPage(parent)
     if SU.NoOwn() then tCrafts.tip = tCrafts.tip .. "\n" .. L["Every material is bought or farmed - your own ones are not used."] end
     tResale.value:SetText(plan.resale > 0 and short(plan.resale) or "-")
     tResale.tip = string.format(L["Resale value at the auction house: about %s (not counted)"], money(plan.resale))
-    note:SetText(plan.guessed and ("|cffffb040" .. L["Some prices are estimates (no auction house price)."] .. "|r") or "")
+    local ot = SU.OvertimeText(plan.overtime)
+    if ot then tCrafts.tip = tCrafts.tip .. "\n" .. ot .. "." end
+    if noteNew then noteNew:SetShown(ot ~= nil) end
+    note:SetText((ot and ("|cff9d9d9d" .. ot .. "|r") or "") .. (ot and plan.guessed and "   " or "") .. (plan.guessed and ("|cffffb040" .. L["Some prices are estimates (no auction house price)."] .. "|r") or ""))
     local y = 0
     for _, step in ipairs(plan.steps) do
       local b = row(y)
@@ -1075,6 +1084,14 @@ function UI.CreateSkillUpPage(parent)
   end
   -- a new Auctionator scan / the skill went up: work it out again while the page is shown (SkillUp.lua calls these)
   SU._onDB = function() if f:IsShown() then calc() end end
-  SU._onSkillPage = function() if f:IsShown() and prof then draw() end end
+  -- (another rank of Working Overtime than the plan's: worked out again; the same when Legacy points are set while the page is open)
+  SU._onSkillPage = function()
+    if not (f:IsShown() and prof) then return end
+    if plan and plan.overtime ~= SU.Overtime() then calc() else draw() end
+  end
+  pcall(f.RegisterEvent, f, "TRAIT_CONFIG_UPDATED")
+  f:SetScript("OnEvent", function()
+    if plan and f:IsShown() and C_Timer then C_Timer.After(0.5, function() if plan and f:IsShown() and plan.overtime ~= SU.Overtime() then calc() end end) end
+  end)
   return f
 end

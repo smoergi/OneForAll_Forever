@@ -34,7 +34,8 @@ function A.List()
     local d = A.Dungeon(dn)
     for _, k in ipairs(FLT.DUNGEON_KEYS[dn]) do
       local e = byItem[k.item]
-      if not e then
+      if k.noAttune then e = { dungeons = {} } -- (used up in every run: only on the dungeon's Key page)
+      elseif not e then
         e = { item = k.item, name = k.name, key = k, dungeons = {}, raid = d and d.raid or false, required = k.required,
               level = d and (d.minLevel or tonumber(tostring(d.level or ""):match("^(%d+)"))) or 0 }
         byItem[k.item] = e; list[#list + 1] = e
@@ -121,7 +122,10 @@ function A.Progress(e, g, q, i)
     if n.final then d = attuned
     elseif attuned then d = true
     elseif n.step.quest then d = q[n.step.quest] and true or false
-    else d = false end
+    else
+      d = false
+      for _, id in ipairs(n.step.items or {}) do if i[id] then d = true end end -- (a step that ends with an item: the Sacred Mallet)
+    end
     done[n] = d
     if d and not n.final then nDone = nDone + 1 end
   end
@@ -163,6 +167,7 @@ function A.Mine()
     -- a key once carried counts on (some are used up or put in the bank)
     if hasItem(e.item) then mineI[e.item] = true; if cdb then cdb.attuneItems = cdb.attuneItems or {}; cdb.attuneItems[e.item] = true end
     elseif had and had[e.item] then mineI[e.item] = true end
+    for _, s in ipairs(e.key.steps or {}) do for _, id in ipairs(s.items or {}) do if hasItem(id) then mineI[id] = true end end end -- (mine only, never sent)
   end
   return mineQ, mineI, mineL
 end

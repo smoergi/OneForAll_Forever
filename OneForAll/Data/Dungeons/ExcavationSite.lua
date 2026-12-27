@@ -135,9 +135,9 @@ FLT.DUNGEON_REGISTRY["Excavation Site: Wetlands"] = {
             name = "Open the Maw",
             requires = 24,
             faction = "Horde",
-            pickup = "Deathstalker Agent, inside Excavation Site: Wetlands",
+            pickup = "Deathstalker Agent, Wetlands (51.5, 59.3)",
             objective = "Slay the Dragonmaw forces within the Excavation Site and return to the Deathstalker Agent outside with anything you recover.",
-            turnin = "Deathstalker Agent, inside Excavation Site: Wetlands",
+            turnin = "Deathstalker Agent, Wetlands (51.5, 59.3)",
             rewardChoice = true,
             rewardItems = {
                 {271740, "Knife-Polishing Rag", 2},

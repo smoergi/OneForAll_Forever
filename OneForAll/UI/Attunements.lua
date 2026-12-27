@@ -364,7 +364,7 @@ function UI.CreateAttunements(parent)
     det.chip:SetWidth((det.chipText:GetStringWidth() or 40) + 18)
     local dn = {}
     for _, n in ipairs(e.dungeons) do dn[#dn + 1] = DN(n) end
-    det.sub:SetText(NM(e.name) .. "  |cff8a7a5a|||r  " .. (e.raid and L["Raid attunement"] or (e.required and L["Needed to enter"] or L["Optional shortcut"]))
+    det.sub:SetText(NM(e.name) .. "  |cff8a7a5a|||r  " .. (e.raid and L["Raid attunement"] or (e.required and L["Needed to enter"] or e.key.summons and L["Optional: summons a boss"] or L["Optional shortcut"]))
       .. (#e.dungeons > 1 and ("  |cff8a7a5a|||r  " .. table.concat(dn, ", ")) or ""))
     det.sum:SetWidth(W - 12); det.sum:SetText(e.key.summary or "")
     local y = -54 - math.max(14, det.sum:GetStringHeight() or 14) - 10

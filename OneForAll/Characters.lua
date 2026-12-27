@@ -61,6 +61,15 @@ if hooksecurefunc then
 end
 C._restHook = function(v) logoutRest = v end -- (tests)
 
+-- the rank this character has in a Legacy perk (tree and node ID: client table TraitNode); nil = not readable (yet)
+function FLT.LegacyRank(tree, nodeID)
+  local TR = C_Traits
+  if not (TR and TR.GetConfigIDByTreeID and TR.GetNodeInfo) then return nil end
+  local ok, conf = pcall(TR.GetConfigIDByTreeID, tree)
+  if not (ok and conf) then return nil end
+  local ok2, node = pcall(TR.GetNodeInfo, conf, nodeID)
+  return ok2 and type(node) == "table" and node.ID == nodeID and tonumber(node.activeRank) or nil
+end
 local function base(d, logout)
   d.seen = time()
   -- 6.7.0-beta2 (user 01.12.: the hunter showed no experience / rested XP): at logout the game gives 0 XP, 0 per level and no rest -
@@ -76,6 +85,10 @@ local function base(d, logout)
   d.maxLv = (GetMaxPlayerLevel and GetMaxPlayerLevel()) or d.maxLv or 60
   d.xp, d.xpMax = UnitXP and UnitXP("player") or d.xp, xpMax
   d.rested = GetXPExhaustion and GetXPExhaustion() or 0
+  -- Legacy perk Well Rested (6.22.0-beta1, Discord billiasmike "150 % although they are at 180 %"): each of its 5 ranks +4 % to how fast
+  -- the rest grows and to its most. Its place in the Legacy tree: tree 1188, node 110301 (client tables TraitNode ..., spell 1225478)
+  local rank = FLT.LegacyRank(1188, 110301)
+  if rank then d.restRank = rank > 0 and rank or nil end -- (not readable yet: what was noted stays)
   local z = GetRealZoneText and GetRealZoneText() or (GetZoneText and GetZoneText())
   if z and z ~= "" then d.zone = z end
   if UnitRace then local rn, rf, rid = UnitRace("player"); d.race, d.raceFile, d.raceID = rn or d.race, rf or d.raceFile, rid or d.raceID end
@@ -220,16 +233,17 @@ f:SetScript("OnEvent", function(_, event)
 end)
 
 -- the rested XP now: what was stored at logout plus what came since (5 % of the level per 8 hours in an inn or a city,
--- a quarter of that outside), at most 150 % of the level; nil at the highest level. mine: the character played now (no estimate)
+-- a quarter of that outside), at most 150 % of the level, both more with the perk Well Rested; nil at the highest level. mine: the character played now (no estimate)
 function C.RestedNow(d, mine, now)
   if type(d) ~= "table" or not d.xpMax or d.xpMax <= 0 then return nil end
   if d.lv and d.maxLv and d.lv >= d.maxLv then return nil end
-  local r = d.rested or 0
+  local r, perk = d.rested or 0, 1 + 0.04 * (tonumber(d.restRank) or 0)
+  local most = math.max(d.xpMax * 1.5 * perk, r) -- (never less than what the game itself said)
   if d.seen and not mine then
     local hours = math.max(0, ((now or time()) - d.seen) / 3600)
-    r = r + d.xpMax * 0.05 / 8 * hours * (d.resting and 1 or 0.25)
+    r = r + d.xpMax * 0.05 / 8 * hours * (d.resting and 1 or 0.25) * perk
   end
-  return math.min(r, d.xpMax * 1.5)
+  return math.min(r, most)
 end
 
 -- forget a character everywhere (the list, gold, cooldowns, crafting bags, recipes); he comes back when he logs in again

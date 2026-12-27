@@ -23,6 +23,7 @@ end
 -- the Dungeons page was built - every quest of every dungeon walked the whole log again). Read again on the next frame
 -- or after QUEST_LOG_UPDATE; without GetTime (tests) it is read every time like before.
 local logT, byId, byTitle, byTitleNoId = nil, {}, {}, {}
+local altsDue = true -- the "any one of" steps of the chains are looked up again (pickAlts below)
 local wipe = wipe or function(t) for k in pairs(t) do t[k] = nil end end
 local function remember(id, title, done)
   if id and id ~= 0 then if byId[id] == nil then byId[id] = done end
@@ -67,7 +68,7 @@ if CreateFrame then
   if ev.RegisterEvent then
     for _, e in ipairs({ "QUEST_LOG_UPDATE", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN" }) do ev:RegisterEvent(e) end
     ev:SetScript("OnEvent", function(_, event, qid)
-      logT = nil
+      logT = nil; altsDue = true
       -- a repeatable dungeon quest turned in (6.19.0-beta2, Discord pro3dx 18.12.2026: Blackmaw Pouches / Feeding Time! stayed open, the
       -- dungeon at 8/10): the game never flags it as completed, so it is noted per character (OneForAllCharDB.repeatDone)
       if event == "QUEST_TURNED_IN" and qid and FLT.IsRepeatableDungeonQuest and FLT.IsRepeatableDungeonQuest(qid)
@@ -97,18 +98,21 @@ local function getQuestLogInfo(q)
 end
 
 -- race masks (6.2.6, Discord cralic 12.11.: "Compendium of the Fallen" showed as available for Undead): bit (raceID-1)
+-- (6.22.0-beta4: the Skyborne, race IDs 95 / 96, have the bits 32 / 33 - as in GearPlanner's QuestForMyRace)
+local function hasRace(mask, id) return math.floor(mask / 2 ^ ((id == 95 and 32) or (id == 96 and 33) or (id - 1))) % 2 == 1 end
 local function raceOK(q)
   if not q.races or not UnitRace then return true end
   local _, _, id = UnitRace("player")
   id = tonumber(id)
   if not id or id < 1 then return true end
-  return math.floor(q.races / 2 ^ (id - 1)) % 2 == 1
+  return hasRace(q.races, id)
 end
 local RACE_EN = { "Human", "Orc", "Dwarf", "Night Elf", "Undead", "Tauren", "Gnome", "Troll" }
 local function raceNames(mask)
   local out = {}
-  for id = 1, 11 do
-    if math.floor(mask / 2 ^ (id - 1)) % 2 == 1 then
+  for i = 1, 13 do
+    local id = i > 11 and i + 83 or i -- (95, 96)
+    if hasRace(mask, id) then
       local info = type(C_CreatureInfo) == "table" and C_CreatureInfo.GetRaceInfo and C_CreatureInfo.GetRaceInfo(id)
       out[#out + 1] = (info and info.raceName) or RACE_EN[id] or tostring(id)
     end
@@ -154,6 +158,57 @@ local QUEST_STATUS_LABELS = {
   missed = N"No longer available", -- 6.2.14: closed by a quest that is done (Data/QuestMissable.lua)
 }
 
+-- 6.22.0-beta4: a chain step that is any one of several quests (alt = { ids }: Elemental Mastery / Mastering the Elements) becomes the
+-- one that is done or in your log, else the first; looked up again after a quest event, before the next status
+local altSteps
+local function pickAlts()
+  altsDue = false
+  if not altSteps then
+    altSteps = {}
+    for _, chain in pairs(FLT.QUEST_PREREQ_CHAINS or {}) do
+      for _, st in ipairs(chain) do if st.alt then st.base = st.id; altSteps[#altSteps + 1] = st end end
+    end
+  end
+  local function mine(id) return FLT.IsQuestDone and FLT:IsQuestDone(id) or (getQuestLogInfo({ id = id })) end
+  for _, st in ipairs(altSteps) do
+    st.id = st.base
+    if not mine(st.base) then for _, id in ipairs(st.alt) do if mine(id) then st.id = id; break end end end
+  end
+end
+-- what we know of a chain step ({ pickup, turnin, objective }): its own text (QUEST_PREREQ_DETAILS), else the dungeon quest it is, else
+-- the giver of the quest data (the class quests of the dungeon sets, one per class)
+local ownQuest, ownDungeon
+function FLT.DungeonQuestById(id) -- quest, name of the (first) dungeon it belongs to
+  if not ownQuest then
+    ownQuest, ownDungeon = {}, {}
+    for _, d in ipairs(FLT.DUNGEONS or {}) do
+      for _, q in ipairs(d.quests or {}) do if q.id and not ownQuest[q.id] then ownQuest[q.id], ownDungeon[q.id] = q, d.name end end
+    end
+  end
+  return ownQuest[id], ownDungeon[id]
+end
+local stepDetail = {}
+function FLT.QuestStepDetail(id)
+  if not id then return nil end
+  local det = FLT.QUEST_PREREQ_DETAILS and FLT.QUEST_PREREQ_DETAILS[id]
+  if det then return det end
+  det = stepDetail[id]
+  if det == nil then
+    local q = FLT.DungeonQuestById(id)
+    det = false
+    if q then det = { pickup = q.starts, turnin = q.turnin, objective = q.objective }
+    else
+      local i = FLT.QuestInfo and FLT.QuestInfo(id)
+      if i and i.giver then
+        local m = i.loc and C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(i.loc.mapID)
+        det = { pickup = i.giver .. (m and m.name and (", " .. m.name) or "") }
+      end
+    end
+    stepDetail[id] = det
+  end
+  return det or nil
+end
+
 -- If the quest has a known chain and one of its earlier steps is in the quest
 -- log, returns that step's position and the chain length (steps + the quest).
 local function getChainProgress(q)
@@ -170,11 +225,15 @@ local function getChainProgress(q)
   end
   -- No step in the log, but earlier steps done: the chain is started, the next open step can be taken (6.2.8, user 14.11.:
   -- "wieso steht da unavailable??? ich kann sie doch annehmen") -> its position, not "Unavailable"
+  local started = false -- (6.22.0-beta4: only after a step that is really done - an untaken lead-in at the start is none)
   for i = 1, #steps do
     local step = steps[i]
-    if step.id and not step.optional and not (FLT.IsQuestDone and FLT:IsQuestDone(step.id)) then
-      if i > 1 then return i, total, false end
-      break
+    if step.id then
+      if FLT.IsQuestDone and FLT:IsQuestDone(step.id) then started = true
+      elseif not step.optional then
+        if started then return i, total, false end
+        break
+      end
     end
   end
   return nil, total
@@ -197,6 +256,7 @@ end
 
 local function getDungeonQuestStatus(d, q)
   if not q then return "unavailable" end
+  if altsDue then pickAlts() end
 
   -- A quest in the log is the player's, whatever the data says (6.2.2, Discord LINDA / BONNY 09.11.: Deviate Hides,
   -- Trouble at the Docks, The Glowing Shard in the log showed "Unavailable" for an Alliance player in Wailing Caverns).

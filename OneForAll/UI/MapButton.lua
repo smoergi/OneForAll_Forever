@@ -23,7 +23,7 @@ local ROWS = {
   { key = "lmTransport", label = N"Zeppelins, ships & tram", sub = true },
   { key = "lmTransitions", label = N"Zone transitions", sub = true },
   { key = "mapBooks", label = N"Library Books", sub = true },
-  { key = "lmRecipes", label = N"Vendors with recipes you lack", sub = true, new = "6.21.0" },
+  { key = "lmRecipes", label = N"Vendors with recipes you lack", sub = true },
   { key = "lmSkyborne", label = N"Skyborne: Ley Lines & Convergences", sub = true },
   { key = "mapQuests", label = N"Quest icons (! and ?)" },
   { key = "mapQuestGivers", label = N"Quest givers (!)", sub = true, parent = "mapQuests" }, -- 6.1.9 (user 07.11.)
@@ -32,7 +32,7 @@ local ROWS = {
   { key = "mapQuestNoRoutes", label = N"Hide walking routes", sub = true, parent = "mapQuests" }, -- 6.2.12-beta5
   { key = "mapQuestsGrey", label = N"Low level quests (grey)", sub = true, parent = "mapQuests" }, -- 6.2.12-beta15
   -- the quests hidden with Shift + right-click: ticked = some are hidden, a click shows them all again (6.21.0-beta2)
-  { key = "hiddenQuests", label = N"Hidden quest icons", sub = true, parent = "mapQuests", new = "6.21.0",
+  { key = "hiddenQuests", label = N"Hidden quest icons", sub = true, parent = "mapQuests",
     count = function() return FLT.MapQuests and FLT.MapQuests.HiddenCount() or 0 end,
     get = function() return FLT.MapQuests and FLT.MapQuests.HiddenCount() > 0 end,
     set = function(v) if not v and FLT.MapQuests then FLT.MapQuests.ShowHidden() end end },

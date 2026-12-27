@@ -1,5 +1,5 @@
 local _, FLT = ...
--- QuestieDB 5a68449 (2026-12-22) (tools/questie/load.lua), wow-petopia.com/forever read 07.11.2026
+-- QuestieDB f310acf (2026-12-25) (tools/questie/load.lua), wow-petopia.com/forever read 07.11.2026
 
 -- More tameable beasts per family for Hunter Pets > Where to tame: every beast wow-petopia.com/forever lists that
 -- Data/HunterPets.lua does not have yet, with a spawn from QuestieDB Forever for the map button.

@@ -160,13 +160,33 @@ local function myFaction()
   local f = UnitFactionGroup and UnitFactionGroup("player")
   return f == "Alliance" and "A" or (f == "Horde" and "H" or nil)
 end
+-- Legacy perk Working Overtime (6.22.0-beta2, user 25.12.2026; Discord noel.puldon): +4 % skill-up chance per rank, tree 1187, node 110290,
+-- spell 1225451. It MULTIPLIES the chance - measured by a player: 408 yellow and green crafts at 5/5 gave 183 points; x1.2 expects 176,
+-- +20 points 228, no effect 148 (github cjber/skillup-forever issue 741; ranks 1 - 4 follow from it). Read once per frame: the planner
+-- asks for thousands of chances
+local otRank, otAt = 0, nil
+function SU.Overtime()
+  local t = GetTime and GetTime() or nil
+  if not t or t ~= otAt then
+    otAt = t
+    otRank = FLT.LegacyRank and FLT.LegacyRank(1187, 110290) or otRank -- (not readable for a moment: as before)
+  end
+  return otRank
+end
+function SU.OvertimeText(rank) -- rank: the one a plan was made with
+  local n = rank or SU.Overtime()
+  if n <= 0 then return nil end
+  local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(1225451) or "Working Overtime"
+  local L = FLT.L
+  return string.format(L["%s %d/5 included: +%d%% skill-up chance"], name, n, n * 4)
+end
 -- chance for a skill point when crafting at skill s (orange 1, yellow ... green falling, grey 0)
 function SU.Chance(r, s)
   local y, gr = r.y or r.req or 1, r.gr or 0
   if s < (r.req or r.y or 1) then return 0 end
   if s < y then return 1 end
   if s >= gr or gr <= y then return 0 end
-  return (gr - s) / (gr - y)
+  return math.min(1, (gr - s) / (gr - y) * (1 + 0.04 * SU.Overtime()))
 end
 -- vendors who sell their patterns for tokens and reputation, not for money (6.8.0-beta17, Discord trarre 01.12.: "Pattern: Mystic
 -- Thick Armor Kit" from Gorhak for 35s - it needs Carved Centaur Totems and good standing): never planned from them
@@ -446,6 +466,14 @@ local function keptRoute(prof, opts, from, to, avail, list, minAt)
     end
   end
   if #segs == 0 or segs[1].a ~= from or segs[#segs].b ~= to then return nil end
+  -- another rank of Working Overtime than when it was kept: the same recipes, their spread with the new chances (else the buffer is off)
+  if (k.ot or 0) ~= SU.Overtime() then
+    local tv = 0
+    for _, g in ipairs(k.segs) do
+      for x = g[2], g[3] - 1 do local ch = SU.Chance(bySpell[g[1]], x); if ch > 0 then tv = tv + (1 - ch) / (ch * ch) end end
+    end
+    k.totalV, k.ot = tv, SU.Overtime()
+  end
   return segs, k.totalV
 end
 -- steps marked done by hand in the guide (right-click, beta19): OneForAllCharDB.skillUpDone[prof][key]; a new route
@@ -473,7 +501,7 @@ local function keepRoute(prof, opts, to, segs)
       for x = g.a, g.b - 1 do local ch = SU.Chance(g.r, x); if ch > 0 then tv = tv + (1 - ch) / (ch * ch) end end
     end
   end
-  t.totalV = tv
+  t.totalV, t.ot = tv, SU.Overtime()
   db[prof] = t
 end
 
@@ -703,7 +731,7 @@ function SU.Build(prof, segs, ctx)
   local buffer = SU.Z90 * math.sqrt(totalV)
   local pool, mats, shop = {}, {}, {}
   local function avail(id) if pool[id] == nil then pool[id] = SU.HaveMat(id) end return pool[id] end
-  local plan = { prof = prof, from = ctx.from, to = ctx.to, steps = {}, shop = shop, mats = mats, cost = 0, recipeCost = 0,
+  local plan = { prof = prof, overtime = SU.Overtime(), from = ctx.from, to = ctx.to, steps = {}, shop = shop, mats = mats, cost = 0, recipeCost = 0,
     trainCost = 0, resale = 0, expected = 0, safe = 0, guessed = false, feeUnknown = false, learned = {}, choices = {}, questsNoted = {} }
   local learned = plan.learned -- recipes learned on the way (once)
   local tools = {} -- tool items the plan already has (owned or made / bought once)
@@ -1236,6 +1264,7 @@ ev:SetScript("OnEvent", function(_, event)
     pcall(a.RegisterForDBUpdate, CALLER, function()
       if type(OneForAllDB) == "table" then OneForAllDB.skillUp = OneForAllDB.skillUp or {}; OneForAllDB.skillUp.lastAH = time and time() or nil end
       if SU._onDB then SU._onDB() end
+      if SU._onScan then SU._onScan() end -- Armory > T0.5 quests
     end)
   end
 end)

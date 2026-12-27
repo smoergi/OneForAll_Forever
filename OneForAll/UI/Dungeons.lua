@@ -41,7 +41,7 @@ local function unavailableText(q)
   if kind == "prof" then return string.format(L["Requires %s"], (b and b > 0) and (L[a] .. " (" .. b .. ")") or L[a]) end
   if kind == "step" then
     local t = string.format(L["First: %s"], NM(a.name) or (L["Quest"].." "..tostring(a.id)))
-    local detail = a.id and FLT.QUEST_PREREQ_DETAILS and FLT.QUEST_PREREQ_DETAILS[a.id]
+    local detail = a.id and FLT.QuestStepDetail(a.id)
     local pk = detail and ((FLT.QuestPickupFor and FLT.QuestPickupFor(detail)) or detail.pickup)
     if pk then t = t.."\n"..string.format(L["Start: %s"], PT(noCoords(pk))) end
     return t
@@ -109,18 +109,41 @@ end
 local function dungeonArt(key) return DUNGEON_ART[key] end
 
 -- Dungeon keys (Data\DungeonKeys.lua): do we carry the key item?
-local function hasKeyItem(itemID)
-  if not itemID then return false end
+local function keyItemCount(itemID,bagsOnly)
+  if not itemID then return 0 end
   local count
   if GetItemCount then
-    local ok, n = pcall(GetItemCount, itemID, true)
+    local ok, n = pcall(GetItemCount, itemID, not bagsOnly)
     if ok then count = n end
   end
   if (not count or count == 0) and C_Item and C_Item.GetItemCount then
-    local ok, n = pcall(C_Item.GetItemCount, itemID, true)
+    local ok, n = pcall(C_Item.GetItemCount, itemID, not bagsOnly)
     if ok then count = n end
   end
-  return (count or 0) > 0
+  return count or 0
+end
+local function hasKeyItem(itemID) return keyItemCount(itemID) > 0 end
+FLT.HasKeyItem = hasKeyItem -- (UI/QuestPrep.lua)
+-- a step that ends with an item (any one of step.items, step.count of it): done?, how many you have (6.22.0-beta7)
+function FLT.KeyStepDone(step)
+  local n = 0
+  for _, id in ipairs(step.items or {}) do n = math.max(n, keyItemCount(id, step.count ~= nil)) end -- (a stack to carry: the bags only)
+  return step.items ~= nil and n >= (step.count or 1), n
+end
+-- the key itself: its item, or with key.all every step's items; and how many of those steps are done
+function FLT.KeyDone(k)
+  if not k.all then return hasKeyItem(k.item) end
+  local n, of = 0, 0
+  for _, s in ipairs(k.steps or {}) do if s.items then of = of + 1; if FLT.KeyStepDone(s) then n = n + 1 end end end
+  return of > 0 and n == of, n, of
+end
+local function keyLabel(k) -- what it is for
+  return L[k.required and N"Needed to enter" or k.runLabel and N"Needed for the last boss" or k.summons and N"Optional: summons a boss" or N"Optional shortcut"]
+end
+local function keyState(k) -- "You have it" / "Not in your bags" / "2 / 4"
+  local have, n, of = FLT.KeyDone(k)
+  if have then return "|cff66f080"..L["You have it"].."|r", have end
+  return "|cffff5a4a"..(of and (n.." / "..of) or L["Not in your bags"]).."|r", have
 end
 local function dungeonKeys(d) return d and FLT.DUNGEON_KEYS and FLT.DUNGEON_KEYS[d.name] end
 -- Status of the keys needed to enter: nil = none needed, true = all carried.
@@ -1412,7 +1435,6 @@ local function createDungeonPanel(parent)
       local face=UI.CreateRingFrame(b,26,"gold"); face:SetPoint("CENTER",b,"LEFT",26,0)
       local icon=face.portrait; icon:SetTexCoord(0.08,0.92,0.08,0.92); FLT.SetTex(icon,"Interface\\Icons\\INV_Box_01")
       local t=FLT.NewFS(b, nil,"OVERLAY","GameFontNormal"); t:SetPoint("LEFT",76,0); t:SetJustifyH("LEFT"); t:SetText(L["All bosses"])
-      local nm=UI.NewMark(b,string.format(L["New in OneForAll %s."],"6.21.0")); nm:SetPoint("LEFT",t,"RIGHT",6,0)
       local orn=OrnateFrame(b,b,10,1,"OVERLAY",2); for _,o in ipairs(orn) do o:Hide() end
       rows[0]={button=b,bg=bg,text=t,icon=icon,orn=orn}
     end
@@ -2093,7 +2115,7 @@ local function createDungeonPanel(parent)
         row.status=questStatus
         -- no "Horde" / "Alliance" here: the faction tab shows only its own quests and the shared ones (6.2.17-beta16)
         local req=quest.required or quest.level or "?"; local m=string.format(L["Req. %s"],tostring(req))
-        if quest.class then m=m.." / "..((type(LOCALIZED_CLASS_NAMES_MALE)=="table" and LOCALIZED_CLASS_NAMES_MALE[quest.class]) or quest.class) end -- the class name, not "PRIEST" (6.2.4)
+        for _,c in ipairs(quest.classes or {quest.class}) do m=m.." / "..((type(LOCALIZED_CLASS_NAMES_MALE)=="table" and LOCALIZED_CLASS_NAMES_MALE[c]) or c) end -- the class name, not "PRIEST" (6.2.4)
         local stepIdx, stepTotal, stepInLog = getChainProgress(quest)
         local c=STATUS_COLOR[questStatus] or STATUS_COLOR.open
         -- the label: a started chain says which step is in the log ("Chain 2/4"), else "Chain started"
@@ -2192,22 +2214,27 @@ local function createDungeonPanel(parent)
       local ry=-4
       local statusValue
       do
-        local sLoc,eLoc=questPlaces(d,q.id,q.starts,q.turnin)
+        local starts,turnin=q.starts,q.turnin
+        if FLT.QuestStartText then -- (6.22.0-beta4: the giver of your side; the same NPC takes it back)
+          starts=FLT.QuestStartText(q)
+          if turnin and turnin~="" and type(q.starts)=="string" and q.starts:find(turnin,1,true)==1 then turnin=starts end
+        end
+        local sLoc,eLoc=questPlaces(d,starts==q.starts and q.id or nil,starts,turnin)
         -- a chain that starts elsewhere: its first step's start (6.2.17-beta14, Discord shemshari 25.11.: The Spider God "starts with
         -- Master Gadrin ... but really, it starts by obtaining a Venom Bottle") - ABOVE the quest's own giver since 6.16.0-beta2 (Discord
         -- fenrelius 12.12.2026, Rot and Regret: "Starts at" led to the ent Woodwyrd, not to the pylon where the chain begins)
         local ch=q.id and FLT.QUEST_PREREQ_CHAINS and FLT.QUEST_PREREQ_CHAINS[q.id]
         local first=ch and ch[1]
         if first and first.id and first.id~=q.id then
-          local fd=FLT.QUEST_PREREQ_DETAILS and FLT.QUEST_PREREQ_DETAILS[first.id]
+          local fd=FLT.QuestStepDetail(first.id)
           local fp,chosen=fd and fd.pickup,false
           if fd and FLT.QuestPickupFor then fp,chosen=FLT.QuestPickupFor(fd) end -- 6.14.0-beta12: the giver of your side
           local fLoc=FLT.QuestLoc and FLT:QuestLoc((not chosen) and first.id or nil,fp)
           local what=(fp and fp~="" and fp) or NM(first.name)
           if what then ry=placeRow(rchild,ry,N"Chain starts at",what,fLoc) end
         end
-        ry=placeRow(rchild,ry,N"Starts at",q.starts,sLoc)
-        if (q.turnin and q.turnin~="") or eLoc then ry=placeRow(rchild,ry,N"Turn in",q.turnin~="" and q.turnin or nil,eLoc) end
+        ry=placeRow(rchild,ry,N"Starts at",starts,sLoc)
+        if (turnin and turnin~="") or eLoc then ry=placeRow(rchild,ry,N"Turn in",turnin~="" and turnin or nil,eLoc) end
       end
       -- no "Dungeon" row (we are in its tab) and "Status" only when the quest is not available - the chip above shows it
       -- (6.2.17-beta16, user 25.11.); the pane is rebuilt when the reason changes
@@ -2246,7 +2273,7 @@ local function createDungeonPanel(parent)
           UI.UnmarkBG(Card(row,row,4,{0.26,0.24,0.21,0.85},{0,0,0,0},"BORDER",0))
           local bg=row:CreateTexture(nil,"BACKGROUND"); bg:SetAllPoints()
           local rhl=row:CreateTexture(nil,"HIGHLIGHT"); rhl:SetAllPoints(); rhl:SetColorTexture(0.55,0.36,0.10,0.10)
-          local detail=step.id and FLT.QUEST_PREREQ_DETAILS and FLT.QUEST_PREREQ_DETAILS[step.id]
+          local detail=step.id and FLT.QuestStepDetail(step.id)
           -- the giver of your side when several give the step (6.18.0-beta6, Discord marc8692 17.12.2026: Tabetha's Task showed
           -- Undercity to an Alliance player; only "Chain starts at" took the side before)
           local stepPick,stepChosen=detail and detail.pickup,false
@@ -2268,7 +2295,7 @@ local function createDungeonPanel(parent)
           end
           local stp=FLT.NewFS(row, nil,"OVERLAY","GameFontDisableSmall"); stp:SetPoint("RIGHT",-8,0); stp:SetWidth(stepLoc and 82 or 110); stp:SetJustifyH("RIGHT"); ink(stp,INK.dim)
           local stepLog=questLogButton(row); stepLog:SetPoint("RIGHT",stp,"RIGHT",-(stp:GetWidth()+4),0); stepLog:SetQuest(step.id,step.name)
-          chainRows[#chainRows+1]={id=step.id,isCurrent=isCurrent,optional=step.optional,inside=(q.inside and q.inside==step.id) or false,bg=bg,name=nm,state=stp,logBtn=stepLog}
+          chainRows[#chainRows+1]={step=step,id=step.id,isCurrent=isCurrent,optional=step.optional,inside=(q.inside and q.inside==step.id) or false,bg=bg,name=nm,state=stp,logBtn=stepLog}
           row:SetScript("OnEnter",function(self)
             GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
             GameTooltip:SetText(NM(step.name) or (L["Quest"].." "..tostring(step.id or "?")),1,0.82,0.20)
@@ -2413,6 +2440,7 @@ local function createDungeonPanel(parent)
         statusLog:ClearAllPoints(); statusLog:SetPoint("LEFT",statusChip,"RIGHT",6,0)
         statusLog:SetShown(ownInLog and true or false)
         for _,cr in ipairs(chainRows) do
+          cr.id=cr.step.id -- (a step that is any one of several quests changes with your log)
           local done=(cr.id and FLT:IsQuestDone(cr.id)) or false
           local inLog=(not done and cr.id and getQuestLogInfo({ id = cr.id })) or false
           -- done wins over "this page's quest" (user 07.11.: the last step stayed gold although done); the page's own
@@ -2454,6 +2482,7 @@ local function createDungeonPanel(parent)
       local inLog,ready=getQuestLogInfo({id=step.quest,name=step.name})
       if inLog then return ready and "ready" or "inlog" end
     end
+    if FLT.KeyStepDone(step) then return "completed" end -- (a step that ends with an item)
     return "open"
   end
   -- Map: the dungeon map (UI\DungeonMap.lua, data from Forever Simple World Map)
@@ -2514,6 +2543,7 @@ local function createDungeonPanel(parent)
       local sub=FLT.NewFS(row,nil,"OVERLAY","GameFontHighlightSmall"); sub:SetPoint("TOPLEFT",46,-24); sub:SetWidth(240); sub:SetJustifyH("LEFT")
       local st=row:CreateTexture(nil,"OVERLAY"); st:SetSize(22,22); st:SetPoint("RIGHT",-12,0)
       keyRows[#keyRows+1]={sub=sub,st=st,key=k}
+      if k.new then local nm2=UI.NewMark(row,string.format(L["New in OneForAll %s."],k.new)); nm2:SetPoint("RIGHT",st,"LEFT",-4,0) end
       entries[#entries+1]={button=row,bg=bg,name=nm,key=k}
       row:SetScript("OnEnter",function(self) H.tryShowItemTooltip(self,{id=k.item,name=k.name}) end)
       row:SetScript("OnLeave",function() GameTooltip:Hide() end)
@@ -2536,15 +2566,16 @@ local function createDungeonPanel(parent)
 
     local function refresh()
       for _,r in ipairs(keyRows) do
-        local have=hasKeyItem(r.key.item)
+        local text,have=keyState(r.key)
         FLT.SetTex(r.st, have and KEY_ICON_YES or KEY_ICON_NO)
-        r.sub:SetText(L[r.key.required and N"Needed to enter" or N"Optional shortcut"].."  |  "..(have and ("|cff66f080"..L["You have it"].."|r") or ("|cffff5a4a"..L["Not in your bags"].."|r")))
+        r.sub:SetText(keyLabel(r.key).."  |  "..text)
       end
       for _,e in ipairs(entries) do
         if e.step then
           local s=stepStatus(e.step)
           e.status=s
           local m=e.step.quest and (e.step.level and string.format(L["Quest, level %s"],e.step.level) or L["Quest"]) or L["No quest"]
+          if e.step.count then local _,have=FLT.KeyStepDone(e.step); m=have.." / "..e.step.count end
           if QUEST_STATUS_LABELS[s] then m=m.."  |  "..L[QUEST_STATUS_LABELS[s]] end
           e.meta:SetText(m)
         end
@@ -2572,7 +2603,7 @@ local function createDungeonPanel(parent)
         chips[#chips+1]=makeChip(host,L[step.quest and N"Quest" or N"No quest"])
         statusChip=makeChip(host,""); chips[#chips+1]=statusChip
       else
-        chips[#chips+1]=makeChip(host,L[k.required and N"Needed to enter" or N"Optional shortcut"])
+        chips[#chips+1]=makeChip(host,keyLabel(k))
         statusChip=makeChip(host,""); chips[#chips+1]=statusChip
       end
       layoutChips(chips,18,-44)
@@ -2650,8 +2681,8 @@ local function createDungeonPanel(parent)
       c:SetHeight(math.max(1,-y+8))
       local pane={host=host}
       function pane.update()
-        local have=hasKeyItem(k.item)
-        if keyStatus then keyStatus:SetText(have and ("|cff66f080"..L["You have it"].."|r") or ("|cffff5a4a"..L["Not in your bags"].."|r")) end
+        local stateText,have=keyState(k)
+        if keyStatus then keyStatus:SetText(stateText) end
         if step then
           local st=stepStatus(step)
           local label=L[QUEST_STATUS_LABELS[st] or N"Open"]
@@ -2700,6 +2731,12 @@ local function createDungeonPanel(parent)
     view.refresh=function() refresh(); for _,p in pairs(panes) do p.update() end end
     view.select=select
     select(keySelection[d.key] or 1)
+    -- the counts and ticks follow the bags while the page is open (6.22.0-beta7)
+    local live=CreateFrame("Frame",nil,left)
+    live:SetScript("OnEvent",function() view.refresh(); select(keySelection[d.key] or 1) end)
+    live:SetScript("OnShow",function(self) self:RegisterEvent("BAG_UPDATE_DELAYED") end)
+    live:SetScript("OnHide",function(self) self:UnregisterEvent("BAG_UPDATE_DELAYED") end)
+    if live:IsVisible() then live:RegisterEvent("BAG_UPDATE_DELAYED") end
   end
 
   detail._render=function()

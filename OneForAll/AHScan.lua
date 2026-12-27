@@ -84,7 +84,8 @@ function AS.CooldownLeft()
 end
 
 -- reading the scan --------------------------------------------------------------------------------------------------
-local btn, state, token, progress, lastDone = nil, "idle", 0, 0, -100
+local btn, state, token, progress, lastDone = nil, "idle", 0, 0, nil
+local lastTotal, again, quiet = 0, nil, nil -- auctions of the last finished reading; it lacked some links: read the same list once more, without the line
 -- the three steps the button shows (6.2.14-beta3, user 21.11.: "da passiert 10 sekunden lang gar nichts ... dann bleibt es wieder
 -- 5 sekunden stehen"): "waiting" = the server puts the list together (the game tells no progress), "reading" = % of the
 -- auctions read, "loading" = items with a random bonus whose link the client still has to load (count left). The loading step
@@ -118,9 +119,10 @@ local function readScan()
       OneForAllDB.ahScan[realmKey()] = { t = time(), fixed = fixed, var = var, fav = favOut }
       AS.gen = AS.gen + 1
       -- a short line in the chat when it is done (user 21.11.)
-      if FLT.Msg then FLT.Msg(string.format(L["Cheap Upgrade Scan complete: %d items scanned."], total)) end
+      if FLT.Msg and not quiet then FLT.Msg(string.format(L["Cheap Upgrade Scan complete: %d items scanned."], total)) end
     end
-    state, lastDone = "idle", GetTime(); updateButton()
+    state, lastDone, lastTotal = "idle", GetTime(), total; updateButton()
+    again, quiet = not quiet and #pending > 0, nil
     if AS.onDone then FLT.SafeCall("AHScan", AS.onDone) end -- (the OFA tab shows the new prices)
   end
   local deadline, queued
@@ -282,8 +284,14 @@ ev:SetScript("OnEvent", function(_, e)
     if state ~= "idle" then token = token + 1; state = "idle"; updateButton() end
   elseif e == "REPLICATE_ITEM_LIST_UPDATE" then
     -- ours or another addon's full scan: read once (the event can come more than once), the 15 minutes start now
-    if state == "reading" or state == "loading" or (state == "idle" and GetTime() - lastDone < 10) then return end
-    if state == "idle" and type(OneForAllDB) == "table" then OneForAllDB.ahScanLast = time() end
+    if state == "reading" or state == "loading" then return end
+    -- 6.22.0-beta1 (Discord s0cramo: the "complete" line 2-3 times after one scan, 214k auctions): the event comes again long after the
+    -- reading, for the same list. The game allows a new scan only every 15 minutes, so within them only a longer list is read
+    local n = C_AuctionHouse and C_AuctionHouse.GetNumReplicateItems and C_AuctionHouse.GetNumReplicateItems() or 0
+    local fresh = not (state == "idle" and lastDone and GetTime() - lastDone < COOLDOWN - 60)
+    quiet = not fresh and n <= lastTotal
+    if quiet and not again then return end
+    if state == "idle" and fresh and type(OneForAllDB) == "table" then OneForAllDB.ahScanLast = time() end
     FLT.SafeCall("AHScan", readScan)
   end
 end)

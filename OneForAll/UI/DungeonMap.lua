@@ -872,6 +872,19 @@ function FLT.ShowMiniDungeonMap(d)
 end
 function FLT.HideMiniDungeonMap() if mini then mini:Hide() end end
 function FLT.MiniDungeonMapShown() return mini and mini:IsShown() or false end
+function FLT.MiniDungeonShown() return mini and mini.dungeon or nil end
+-- the small map follows you: closed outside a dungeon with a map, the new dungeon's map when you enter another one, and the right wing as
+-- soon as it is known (a room's name, the creatures you saw - RunTracker). A mere guess never takes the shown wing away (6.22.0-beta1,
+-- Discord theboss1369: "in DM West the map keeps jumping back to DM North" - Dire Maul has no room names, its first wing was the guess)
+function FLT.FollowDungeonMap()
+  if not FLT.MiniDungeonMapShown() then return end
+  local d, sure, room
+  if FLT.FindCurrentDungeon then d, sure, room = FLT.FindCurrentDungeon() end
+  if not (d and FLT.DUNGEON_MAPS and FLT.DUNGEON_MAPS[d.name]) then FLT.HideMiniDungeonMap(); return end
+  local cur = mini.dungeon
+  if cur == d or (cur and not sure and not room and cur.instanceID and cur.instanceID == d.instanceID) then return end
+  FLT.ShowMiniDungeonMap(d)
+end
 
 -- test (/ofa dmap): any dungeon with a map when you are not in one
 function FLT.ToggleDungeonMap(test, prepared)
@@ -905,13 +918,10 @@ end
 keyButton:RegisterEvent("PLAYER_ENTERING_WORLD")
 keyButton:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 keyButton:RegisterEvent("UPDATE_BINDINGS")
+keyButton:RegisterEvent("ZONE_CHANGED"); keyButton:RegisterEvent("ZONE_CHANGED_INDOORS") -- (rooms: only the shown small map looks)
 keyButton:SetScript("OnEvent", function(_, event)
-  FLT.SafeCall("DungeonMapKey", FLT.ApplyDungeonMapKey)
-  -- the small map follows you: closed outside a dungeon with a map, the new dungeon's map when you enter another one
-  if event ~= "UPDATE_BINDINGS" and FLT.MiniDungeonMapShown() then
-    local d = currentMapDungeon()
-    if not d then FLT.HideMiniDungeonMap() elseif mini.dungeon ~= d then FLT.ShowMiniDungeonMap(d) end
-  end
+  if event ~= "ZONE_CHANGED" and event ~= "ZONE_CHANGED_INDOORS" then FLT.SafeCall("DungeonMapKey", FLT.ApplyDungeonMapKey) end
+  if event ~= "UPDATE_BINDINGS" then FLT.SafeCall("DungeonMap", FLT.FollowDungeonMap) end
 end)
 
 -- the path option switched in Quality of Life while a dungeon map is open (6.6.0-beta5)

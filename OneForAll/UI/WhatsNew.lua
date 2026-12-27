@@ -53,6 +53,8 @@ local NEWS_AUTO = true -- set true (and a new NEWS_ID) for the next release with
 -- Popup"): NOT shown automatically (NEWS_ID stays "6.17.0"). The block of 6.10.0 dropped out (10 blocks).
 -- 6.21.0 (user 24.12.2026: All bosses, vendors with recipes, the new options; popup "Nein"): NOT shown automatically (NEWS_ID stays
 -- "6.17.0"). The block of 6.11.0 dropped out.
+-- 6.22.0 (user 27.12.2026: Tier 0.5 quests, quest preparation, class reagents, Working Overtime; popup "Nein, kein Popup"): NOT shown
+-- automatically (NEWS_ID stays "6.17.0"). The block of 6.12.0 dropped out.
 local NEWS_ID = "6.17.0"
 
 -- images (optional): pictures in a row under the lines, each { tex, shown width, shown height, texcoord right,
@@ -64,6 +66,26 @@ local NEWS_ID = "6.17.0"
 -- its block { ver, entries } on top and drops the eleventh; the older blocks stay as they are (their buttons must still lead somewhere -
 -- take a button out of an old block when its page is gone). The popup opens the newest block; the drop-down in its head shows the others.
 local NEWS = {
+ { ver = "6.22.0", entries = {
+  { icon = "Interface\\Icons\\INV_Misc_Gem_01", title = N"The Tier 0.5 quests and what they cost", tab = "armory", button = N"Open the Armory",
+    lines = {
+      N"|cff7fd4ffDungeon Sets > T0.5 quests|r - the whole chain of your class in four stages: the pieces to hand in, the new ones and every quest with its place.",
+      N"|cff7fd4ffCosts|r - gold and materials you still need, with auction prices from Auctionator or TSM, the total and a shopping list.",
+    } },
+  { icon = "Interface\\Icons\\INV_Misc_Note_02", title = N"Quest preparation checked for every dungeon", tab = "dungeons", button = N"Open Dungeons",
+    lines = {
+      N"|cff7fd4ffComplete chains|r - missing steps added for every race and class; quests that only open after a run are named at the foot of the list.",
+      N"|cff7fd4ffOptional bosses|r - the Mallet of Zul'Farrak, the Tome of Dalaran and the Power Crystals of Shaper's Terrace are listed step by step.",
+    } },
+  { icon = "Interface\\Icons\\INV_Misc_Candle_03", title = N"Info bar: the reagents your spells need",
+    lines = {
+      N"|cff7fd4ffClass reagent|r - shows the reagent of the spells you know, the tooltip lists all of them. Right-click the bar to pick several.",
+    } },
+  { icon = "Interface\\Icons\\Trade_Engineering", title = N"Skill-Up Helper: Working Overtime", tab = "professions", button = N"Open Professions",
+    lines = {
+      N"|cff7fd4ffLegacy perk|r - your rank in Working Overtime counts now, so the plan asks for fewer crafts and materials.",
+    } },
+ } },
  { ver = "6.21.0", entries = {
   { icon = "Interface\\Icons\\INV_Misc_Bag_10", title = N"All bosses: the whole loot of a dungeon", tab = "dungeons", button = N"Open Dungeons",
     lines = {
@@ -202,19 +224,6 @@ local NEWS = {
   { icon = "Interface\\Icons\\INV_Misc_Map_01", title = N"The game's map pin",
     lines = {
       N"|cff7fd4ffMap buttons|r - every map button in OneForAll sets the game's own map pin and tracks it, so you see the way on the minimap and screen.",
-    } },
- } },
- { ver = "6.12.0", entries = {
-  { icon = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01", title = N"Dungeons: get ready and keep track", tab = "dungeons", button = N"Open Dungeons",
-    lines = {
-      N"|cff7fd4ffQuest preparation|r - the Prepare symbol in the dungeon list opens the steps to fetch every quest before you enter, nearest first.",
-      N"|cff7fd4ffQuest tracker|r - inside a dungeon the tracker lists its quests: objectives, ready to turn in, still to pick up.",
-      N"|cff7fd4ffModules|r - drag quests and loot rolls off the tracker or dock them to any side; the + in its head shows or hides them.",
-      N"|cff7fd4ffDungeon data|r - boss lists, loot and quests of all dungeons reworked.",
-    } },
-  { icon = "Interface\\Icons\\INV_Misc_Note_01", title = N"Too many of these windows?",
-    lines = {
-      N"Settings > Window: switch off \"Show after updates\" and this window no longer opens by itself after an update. The Noteworthy changes button and /ofa news still show it.",
     } },
  } },
 }

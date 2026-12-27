@@ -19,9 +19,9 @@ FLT.DUNGEON_REGISTRY["Krol'dok Stronghold"] = {
             name = "A Token of Vengeance",
             requires = 38,
             faction = "Horde",
-            pickup = "Da'grosh, inside Krol'dok Stronghold",
+            pickup = "Da'grosh, Riverglades (33.5, 37.9)",
             objective = "Collect 15 Cultist Ears from the Twilight's Hammer in Krol'dok Stronghold.",
-            turnin = "Da'grosh, inside Krol'dok Stronghold",
+            turnin = "Da'grosh, Riverglades (33.5, 37.9)",
             rewardItems = {
                 {267090, "Semblance of Twilight", 2},
             },

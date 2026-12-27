@@ -16,8 +16,6 @@ local openDropDown -- below
 -- Kept for all versions of a minor line (5.7.0 ... 5.7.x); emptied when the next minor line
 -- (5.8.0) starts (TODO.md "Neu-Markierungen").
 local NEW_TAGS = { -- option key = version; since 6.3.0 (user 27.11.2026) a mark lives for one version (and its hotfixes) only
-  gsNearby = "6.21.0", -- Read players around you (beta1)
-  lmRecipes = "6.21.0", recipeAlert = "6.21.0", hiddenQuests = "6.21.0", wishClean = "6.21.0", tipPetTeach = "6.21.0", fishWarn = "6.21.0", growlWarn = "6.21.0", -- (beta2)
 }
 -- placed left of the checkbox (or of the label when there is none), user 16.10.
 local function newTag(parent, anchor, key, dx)

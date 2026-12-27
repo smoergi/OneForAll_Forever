@@ -3352,8 +3352,13 @@ local function shortStat(text)
     return
   end
   body = text:match(SHORT.ench .. "(.+)$")
-  if body and body:find(" %+%d") then -- "Stamina +1 and Armor +8" -> "+1 Stamina and +8 Armor"
-    return "Enchanted: " .. (body .. " and "):gsub("(.-) %+(%d+%%?) and ", "+%2 %1 and "):sub(1, -6)
+  if body and body:find(" %+%d") and not body:find("/%u+ %+%d") then -- (not "INT/FR +10/14")
+    -- "Stamina +1 and Armor +8" -> "+1 Stamina and +8 Armor"
+    -- each stat by itself, the separators stay (6.22.0-beta3, user 25.12.2026: "Healing Spells +16, Damage Spells +6" became
+    -- "+6 Healing Spells +16, Damage Spells" - only " and " was known). \1 = an " and " between two stats, not one inside a name
+    body = (body .. "\1"):gsub("( %+%d+%%?) and ", "%1\1"):gsub(" and %+", "\1+")
+    body = body:gsub("(%a[^%+/,&\1]-) %+(%d+%%?)(%s?[/,&\1])", "+%2 %1%3")
+    return "Enchanted: " .. body:sub(1, -2):gsub("\1", " and ")
   end
 end
 -- only the game's own item tooltips (6.2.14, Discord hedek1 23.11.: Dugi Guides' hidden stat-reading tooltip has lines without
@@ -3969,12 +3974,37 @@ function QoL.Worth(link, id)
   end
   return p, false
 end
+-- items the quests in the log ask for that are no quest items themselves (6.22.0-beta1, Discord starlynk: Goretusk Liver, a cooking
+-- ingredient, was offered while its quest was running): { [item name] = true } from the objectives ("Goretusk Liver: 3/8", "3/8 Goretusk Liver")
+function QoL.QuestWants()
+  local out, CQ = {}, C_QuestLog
+  if not (CQ and CQ.GetNumQuestLogEntries and CQ.GetInfo and CQ.GetQuestObjectives) then return out end
+  for i = 1, CQ.GetNumQuestLogEntries() or 0 do
+    local ok, info = pcall(CQ.GetInfo, i)
+    if ok and type(info) == "table" and not info.isHeader and info.questID then
+      for _, o in ipairs(CQ.GetQuestObjectives(info.questID) or {}) do
+        local text = o.type == "item" and FLT.Str(o.text)
+        text = type(text) == "string" and text:gsub("\194\160", " "):gsub("\226\128\175", " ") -- (French: a no-break space before the ":")
+        local name = text and (text:match("^(.-)%s*[:\239\188\154]+%s*%d+%s*/%s*%d+") or text:match("^%d+%s*/%s*%d+%s+(.-)%s*$"))
+        if name and name ~= "" then out[name] = true end
+      end
+    end
+  end
+  return out
+end
+-- wanted by a running quest: by its name, or a drop of the quest (Data/QuestDrops.lua)
+function QoL.QuestNeeds(id, link, wants)
+  local name = GetItemInfo and GetItemInfo(link or id)
+  if name and wants[name] then return true end
+  for _, q in ipairs(QoL.QuestItemIndex()[id] or {}) do if QoL.QuestInLog(q) then return true end end
+  return false
+end
 -- cheapest item in the normal bags (nil when nothing qualifies)
 -- all items that may be suggested: the "Destroy first" list, then the rest, each cheapest first
 function QoL.FindCandidates()
   local list = {}
   local never, firstList = neverList(), QoL.FirstList()
-  local onlyLow = QoL.Get("bagsLowOnly")
+  local onlyLow, wants = QoL.Get("bagsLowOnly"), QoL.QuestWants()
   local famFn = (C_Container and C_Container.GetContainerNumFreeSlots) or GetContainerNumFreeSlots
   for bag = 0, NUM_BAGS do
     local family
@@ -3992,7 +4022,7 @@ function QoL.FindCandidates()
           -- on the list: also without a price, a recipe, better than white - but never before the game knows the item (q)
           if first then skip = skip or not q
           else skip = skip or price <= 0 or classID == 9 or (onlyLow and quality > 1) end
-          if not skip then
+          if not skip and not QoL.QuestNeeds(id, link, wants) then
             list[#list + 1] = { bag = bag, slot = slot, link = link, id = id, count = count or 1,
               value = price * (count or 1), quality = quality, icon = icon, ah = byAH, first = first }
           end

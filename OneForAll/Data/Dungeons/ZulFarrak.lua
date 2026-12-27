@@ -131,6 +131,7 @@ FLT.DUNGEON_REGISTRY["Zul'Farrak"] = {
         {
             level = 46,
             id = 2861,
+            class = "MAGE", -- (6.22.0-beta6: not offered to other classes in Forever - reevoon 27.11., the user as a priest 25.12.2026)
             liveXPFallback = 410,
             name = "Tabetha's Task",
             requires = 40,

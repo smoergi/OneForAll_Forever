@@ -100,6 +100,9 @@ local function convertQuest(q)
     side=q.faction or "Both",
     races=q.races, -- race mask (QuestieDB requiredRaces), only for quests not open to every race of the side (6.2.6)
     class=class,
+    -- 6.22.0-beta4: these three were set in Data/Dungeons since 6.6.0 / 6.11.0, but never got here - Nostro's Compendium showed for every
+    -- class, a quest that needs a profession or is not in WoW Forever yet as available
+    classes=q.classes, profession=q.profession, notInForever=q.notInForever,
     starts=q.pickup,
     objective=q.objective,
     turnin=q.turnin,

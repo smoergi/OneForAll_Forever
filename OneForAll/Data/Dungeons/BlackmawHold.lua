@@ -105,6 +105,7 @@ FLT.DUNGEON_REGISTRY["Blackmaw Hold"] = {
         {
             level = 55,
             id = 92066,
+            note = "Needs at least Neutral with Timbermaw Hold.",
             liveXPFallback = 11300,
             name = "The Twin Bears",
             requires = 47,
@@ -150,6 +151,7 @@ FLT.DUNGEON_REGISTRY["Blackmaw Hold"] = {
         {
             level = 60,
             id = 92065,
+            note = "Needs at least Neutral with Timbermaw Hold.",
             liveXPFallback = 13200,
             name = "Blackmaw Reclamation",
             requires = 47,

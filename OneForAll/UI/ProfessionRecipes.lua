@@ -663,7 +663,8 @@ end
 -- grey, red or without data (6.0.1, Discord noel.puldon: the colour stays, the number is added)
 local function skillUpChance(r, d, skill)
   if (d ~= "yellow" and d ~= "green") or not skill or not r.y or not r.gr or r.gr <= r.y then return nil end
-  local p = math.floor((r.gr - skill) / (r.gr - r.y) * 100 + 0.5)
+  local SU = FLT.SkillUp
+  local p = math.floor((r.gr - skill) / (r.gr - r.y) * (1 + 0.04 * (SU and SU.Overtime() or 0)) * 100 + 0.5) -- (Working Overtime: SkillUp.lua)
   return math.max(1, math.min(100, p))
 end
 
@@ -1103,7 +1104,7 @@ function UI.CreateRecipeBrowser(parent)
     do -- chance of a skill-up at your skill (yellow / green only)
       local d = difficulty(r, p.skill)
       local pct = skillUpChance(r, d, p.skill)
-      if pct then line(L["Skill-up"], c(d, string.format(L["%s%% chance"], pct)) .. "  |cff9d9d9d(" .. string.format(L["at skill %s"], p.skill) .. ")|r") end
+      if pct then line(L["Skill-up"], c(d, string.format(L["%s%% chance"], pct)) .. "  |cff9d9d9d(" .. string.format(L["at skill %s"], p.skill) .. ")|r" .. (FLT.SkillUp and FLT.SkillUp.OvertimeText() and "\n|cff9d9d9d" .. FLT.SkillUp.OvertimeText() .. "|r" or "")) end
     end
     if r.lv then
       local pl = UnitLevel and UnitLevel("player") or 0

@@ -44,7 +44,7 @@ for _, g in ipairs(GROUPS) do GROUP_LABEL[g.key] = g.label end
 local TABS = {
   raid = { { N"Forever T1", { N"Forever Tier 1" } }, { N"Tier 1", { N"Tier 1 - Molten Core" } },
            { N"Tier 2", { N"Tier 2 - Blackwing Lair" } }, { N"Tier 3", { N"Tier 3 - Naxxramas" } } },
-  dungeon = { { N"Dungeon 1", { N"Dungeon Set 1" } }, { N"Dungeon 2", { N"Dungeon Set 2" } } },
+  dungeon = { { N"Dungeon 1 (T0)", { N"Dungeon Set 1" } }, { N"Dungeon 2 (T0.5)", { N"Dungeon Set 2" } } },
   pvp = { { N"Rare (Rank 7-10)", { N"Rank 7-10 (rare)" } }, { N"Epic (Rank 12-13)", { N"Rank 12-13 (epic)" } },
           { N"Rank 14", { N"Rank 14 weapons" } } }, -- Arathi Basin under "Other Sets" (user 22.10.)
   crafted = { { "Leatherworking", { "Leatherworking" } }, { "Blacksmithing", { "Blacksmithing" } }, { "Tailoring", { "Tailoring" } } },
@@ -336,7 +336,22 @@ end
 -- reward, like the paladin sword). Data/SpecialQuests.lua (QuestieDB Forever). Chains of the other faction are not
 -- shown; class chains of other classes are greyed. Left: the chains with the steps done; right: rewards and the steps
 -- with the giver, the place (map button) and a check for every quest done.
-local function createQuestView(body)
+-- 6.22.0-beta10 (user 25.12.2026: "die quests fuer t0,5 dort auch auffuehren ... mit preisen"): the same view with upClass (a function,
+-- the class of the filter) shows the Tier 0.5 chain instead: its four stages on the left with what is still to pay, on the right the
+-- set pieces to hand in, the new ones per spec, the costs and the steps.
+local STAGE_SLOTS = { { "Wrist" }, { "Hands", "Waist" }, { "Shoulder", "Legs", "Feet" }, { "Head", "Chest" } }
+local function setPieces(sub, cls, stage) -- { { var, pieces } ... } of a dungeon set, only the slots of a stage
+  local out = {}
+  for _, st in ipairs(FLT.ARMORY_SETS or {}) do
+    if st.sub == sub and st.cls and st.cls[1] == cls then
+      local l = {}
+      for _, slot in ipairs(STAGE_SLOTS[stage]) do for _, it in ipairs(st.i) do if it[3] == slot then l[#l + 1] = it end end end
+      out[#out + 1] = { st.var, l }
+    end
+  end
+  return out
+end
+local function createQuestView(body, upClass)
   local view = CreateFrame("Frame", nil, body); view:SetAllPoints(); view:Hide()
   local data = FLT.SPECIAL_QUESTS or { chains = {}, quests = {} }
   local LIST_W, ROW_W, DW = 262, 258, 452
@@ -351,27 +366,84 @@ local function createQuestView(body)
 
   local function quest(id, c)
     local s = data.quests[id]; if not s then return nil end
-    local name, lv, giver, map, x, y = strsplit("|", s)
+    local name, lv, giver, map, x, y, inside = strsplit("|", s)
     local at = c and c.at and c.at[id] -- this chain starts the quest somewhere else (the other faction's half of the map)
     if at then giver, map, x, y = strsplit("|", at) end
-    return { id = id, name = name, lv = tonumber(lv), giver = giver ~= "" and giver or nil, map = tonumber(map), x = tonumber(x), y = tonumber(y) }
+    return { id = id, name = name, lv = tonumber(lv), giver = giver ~= "" and giver or nil, map = tonumber(map), x = tonumber(x), y = tonumber(y), inside = inside }
   end
   local function ids(str) local t = {} for v in tostring(str or ""):gmatch("%d+") do t[#t + 1] = tonumber(v) end return t end
+  local up = data.t05
+  -- the filter shows another class: its chain from the start (your own quests and bags say nothing about it)
+  local function other() return upClass and upClass() ~= playerClass() end
+  local function isQuestDone(id) if other() then return false end return FLT:IsQuestDone(id) or (up and up.alt[id] and FLT:IsQuestDone(up.alt[id])) or false end
   local function title(c) return type(c.n) == "number" and itemName(c.n) or (FLT.Name and FLT.Name(c.n) or c.n) end
   local function mine(c) return not c.cls or c.cls == playerClass() end
   local function doneCount(c)
     local n, all = 0, ids(c.q)
-    for _, id in ipairs(all) do if FLT:IsQuestDone(id) then n = n + 1 end end
+    for _, id in ipairs(all) do if isQuestDone(id) then n = n + 1 end end
     return n, #all
   end
   local function zoneName(map)
     local mi = map and type(C_Map) == "table" and type(C_Map.GetMapInfo) == "function" and C_Map.GetMapInfo(map)
     return type(mi) == "table" and mi.name or nil
   end
+  local function insideName(n) return n and n ~= "" and (FLT.Name and FLT.Name(n) or n) or nil end
   local function quality(id)
     local q = C_Item and C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(id)
     if not q and GetItemInfo then q = select(3, GetItemInfo(id)) end
     return q
+  end
+
+  -- Tier 0.5: the four stages of a class as chains (kept, so the selected one stays the same table)
+  local stageList = {}
+  local function stages()
+    local cls = upClass()
+    local side = UnitFactionGroup and UnitFactionGroup("player") == "Alliance" and "A" or "H"
+    local key = side .. cls
+    if not stageList[key] then
+      local l = {}
+      for i, q in ipairs(up and up.q[side][cls] or {}) do
+        local names, new = {}, setPieces("Dungeon Set 2", cls, i)
+        for _, slot in ipairs(STAGE_SLOTS[i]) do names[#names + 1] = SW(slot) end
+        l[i] = { stage = i, n = string.format("%d. %s", i, table.concat(names, ", ")), cls = cls, lv = 58, q = q, at = side == "A" and up.atA or nil,
+          give = (setPieces("Dungeon Set 1", cls, i)[1] or {})[2] or {}, get = new, r = new[1] and new[1][2][1] and new[1][2][1][1] }
+      end
+      stageList[key] = l
+    end
+    return stageList[key]
+  end
+  local function count(id) return not other() and FLT.ItemCount and FLT.ItemCount(id, true) or 0 end
+  -- what a stage uses up: { id, n, have, need, price (of what is missing, nil = unknown), bound, done }; fees = gold for the quests that are
+  -- still open (copper); buy = the auction house list. A finished quest costs nothing any more.
+  local function costs(c)
+    local SU, list, fees, sum, unknown, buy = FLT.SkillUp, {}, 0, 0, 0, {}
+    for _, qid in ipairs(ids(c.q)) do
+      local done = isQuestDone(qid)
+      if not done and up.fee[qid] then fees = fees + up.fee[qid] * 10000 end
+      for id, n in (up.mats[qid] or ""):gmatch("(%d+):(%d+)") do
+        id, n = tonumber(id), tonumber(n)
+        local m = { id = id, n = n, done = done, vendor = up.vendor[id], bound = up.from[id] and not up.vendor[id] }
+        m.have = done and n or math.min(n, count(id)); m.need = n - m.have
+        if m.need > 0 and not m.bound then
+          local one = m.vendor or (SU and SU.AHPrice and SU.AHPrice(id))
+          if one then m.price = one * m.need; sum = sum + m.price else unknown = unknown + 1 end
+          if not m.vendor then buy[#buy + 1] = { id = id, n = m.need } end
+        end
+        list[#list + 1] = m
+      end
+    end
+    return list, fees, sum, unknown, buy
+  end
+  local function moneyText(c) return FLT.QoL and FLT.QoL.Money and FLT.QoL.Money(c >= 10000 and math.floor(c / 100 + 0.5) * 100 or c) or tostring(c) end
+  local function sendList(buy)
+    local SU = FLT.SkillUp
+    if not (SU and SU.SendShopping) then return end
+    SU.SendShopping({ ah = buy }, "OneForAll Tier 0.5", function(ok, missing, kind)
+      if not FLT.Msg then return end
+      if kind == "tsm" then if not ok then FLT.Msg(L["The TSM search could not be made yet (item data still loading) - try again."]) end
+      else FLT.Msg(ok and string.format(L["Shopping list \"%s\" is in Auctionator (Shopping tab)."], "OneForAll Tier 0.5") or L["Auctionator did not take the list (open the auction house once, then try again)."]) end
+      if ok and missing > 0 then FLT.Msg(string.format(L["%d materials could not be added yet (item data still loading) - send the list again."], missing)) end
+    end)
   end
 
   local selected, openStep
@@ -379,6 +451,19 @@ local function createQuestView(body)
   local render -- forward
   -- user 11.11.2026: a hint under the list that more chains will come
   local more = newText(lsf.child, "GameFontHighlightSmall", ROW_W - 10, DIM); more:SetText(L["More to come..."])
+  local sendB, costTitle, getTitle
+  local mats, gets = {}, {}
+  if upClass then
+    more:SetWordWrap(true); more:SetTextColor(FLT.TextC(unpack(TEXT)))
+    sendB = UI.GoldButton(lsf.child, L["Send to Auctionator"], 180, 22, nil, 11)
+    sendB:SetScript("OnClick", function(self) sendList(self.buy or {}) end)
+    sendB:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:AddLine(L["Shopping list"], 1, 0.82, 0)
+      for _, b in ipairs(self.buy or {}) do GameTooltip:AddDoubleLine(itemName(b.id), b.n, 1, 1, 1, 1, 1, 1) end
+      GameTooltip:Show() end)
+    sendB:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    getTitle = UI.SectionTitle(detail, L["You get"], 2, -120, -6)
+    costTitle = UI.SectionTitle(detail, L["Costs"], 2, -120, -6)
+  end
   local function row(i)
     local r = rows[i]; if r then return r end
     r = CreateFrame("Button", nil, lsf.child); r:SetSize(ROW_W, 42)
@@ -386,7 +471,10 @@ local function createQuestView(body)
     r.icon = r:CreateTexture(nil, "ARTWORK"); r.icon:SetSize(28, 28); r.icon:SetPoint("LEFT", 6, 0)
     r.name = newText(r, "GameFontHighlight", ROW_W - 50); r.name:SetPoint("TOPLEFT", 42, -6)
     r.sub = newText(r, "GameFontHighlightSmall", ROW_W - 50, DIM); r.sub:SetPoint("TOPLEFT", 42, -23)
-    r:SetScript("OnClick", function(self) selected = self.c; view:Refresh(true) end)
+    r:SetScript("OnClick", function(self)
+      if selected ~= self.c then dsf:SetVerticalScroll(0) end -- another chain / stage starts at its top
+      selected = self.c; view:Refresh(true)
+    end)
     rows[i] = r
     return r
   end
@@ -404,6 +492,10 @@ local function createQuestView(body)
     r.check = r:CreateTexture(nil, "OVERLAY"); r.check:SetSize(16, 16); r.check:SetPoint("RIGHT", -40, 0)
     r.check:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
     r.star = UI.WishStar(r); r.star:SetPoint("RIGHT", -10, 0)
+    if upClass then -- a second line: where the piece drops
+      r.name:ClearAllPoints(); r.name:SetPoint("TOPLEFT", 38, -4)
+      r.sub = newText(r, "GameFontHighlightSmall", DW - 110, DIM); r.sub:SetPoint("TOPLEFT", 38, -19)
+    end
     r:SetHitRectInsets(0, 36, 0, 0)
     r:SetScript("OnEnter", function(self) itemTooltip(self, self.id, self.itName) end)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -441,6 +533,117 @@ local function createQuestView(body)
   end
   local note = newText(detail, "GameFontDisableSmall", DW - 10); note:SetWordWrap(true)
 
+  -- Tier 0.5: one line per spec with the icons of its new pieces
+  local function getRow(i)
+    local r = gets[i]; if r then return r end
+    r = CreateFrame("Frame", nil, detail); r:SetSize(DW - 4, 32); r.card = UI.CardRow(r)
+    r.name = newText(r, "GameFontHighlight", 250); r.name:SetPoint("LEFT", 10, 0)
+    r.b = {}
+    for k = 1, 3 do
+      local b = CreateFrame("Button", nil, r); b:SetSize(26, 26); b:SetPoint("RIGHT", -10 - (3 - k) * 32, 0)
+      b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+      b.icon = b:CreateTexture(nil, "ARTWORK"); b.icon:SetAllPoints()
+      b.check = b:CreateTexture(nil, "OVERLAY"); b.check:SetSize(14, 14); b.check:SetPoint("BOTTOMRIGHT", 3, -3)
+      b.check:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
+      b:SetScript("OnEnter", function(self) if self.it then itemTooltip(self, self.it[1], self.itName, self.it[3], self.it[4]) end end)
+      b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+      b:SetScript("OnClick", function(self, button) if self.it then itemClick(self.it[1], self.itName, self.it[3], self.it[4], button) end end)
+      r.b[k] = b
+    end
+    gets[i] = r
+    return r
+  end
+  -- one line of the costs: a material or (id = nil) the gold for the quest giver
+  local function matRow(i)
+    local r = mats[i]; if r then return r end
+    r = CreateFrame("Button", nil, detail); r:SetSize(DW - 4, 34); r.card = UI.CardRow(r)
+    r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    r.icon = r:CreateTexture(nil, "ARTWORK"); r.icon:SetSize(26, 26); r.icon:SetPoint("LEFT", 5, 0)
+    r.name = newText(r, "GameFontHighlight", 230); r.name:SetPoint("TOPLEFT", 38, -4)
+    r.sub = newText(r, "GameFontHighlightSmall", 230, DIM); r.sub:SetPoint("TOPLEFT", 38, -19)
+    r.val = newText(r, "GameFontHighlightSmall", 110); r.val:SetPoint("RIGHT", -62, 0); r.val:SetJustifyH("RIGHT")
+    r.map = UI.GoldButton(r, L["Map"], 50, 18, nil, 10); r.map:SetPoint("RIGHT", -6, 0)
+    r:SetHitRectInsets(0, 60, 0, 0)
+    r:SetScript("OnEnter", function(self) if self.id then itemTooltip(self, self.id, itemName(self.id)) end end)
+    r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    r:SetScript("OnClick", function(self, button) if self.id then itemClick(self.id, itemName(self.id), nil, quality(self.id), button) end end)
+    mats[i] = r
+    return r
+  end
+  local function renderUpgrade(c, y)
+    -- (a handed-in piece is gone: the stage's last quest done = ticked)
+    local qs = ids(c.q)
+    local turned = isQuestDone(qs[#qs])
+    for i, it in ipairs(c.give) do
+      local r = itemRow(i); r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, y); r:Show(); y = y - 37
+      local id = it[1]; r.id = id; r.itName = itemName(id, it[2])
+      setItemIcon(r.icon, id, it[5]); r.name:SetText(r.itName); r.name:SetTextColor(qualityColor(it[4]))
+      local sub = it[6] and it[6][1] and sourceText(it[6][1]) or ""
+      local own = ownedWhere(id) ~= nil
+      -- bracers, belt and gloves bind when equipped: the auction house has them too (not part of the sum - they drop as well)
+      if c.stage <= 2 and not own and not turned then
+        local p = FLT.SkillUp and FLT.SkillUp.AHPrice and FLT.SkillUp.AHPrice(id)
+        if p then sub = L["Auction house"] .. ": " .. moneyText(p) .. (sub ~= "" and ("  " .. FLT.DOT .. "  " .. sub) or "") end
+      end
+      r.sub:SetText(sub); r.star:SetItem(id); r.check:SetShown(turned or own)
+    end
+    y = y - 8
+    getTitle:ClearAllPoints(); getTitle:SetPoint("TOPLEFT", 2, y); y = y - 28
+    for _, r in ipairs(gets) do r:Hide() end
+    for i, v in ipairs(c.get) do
+      local r = getRow(i); r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, y); r:Show(); y = y - 35
+      r.name:SetText(v[1] and L[v[1]] or itemName(v[2][1][1], v[2][1][2]))
+      local off = 3 - #v[2]
+      for k, b in ipairs(r.b) do
+        local it = v[2][k - off]
+        b:SetShown(it ~= nil)
+        if it then b.it, b.itName = it, itemName(it[1], it[2]); setItemIcon(b.icon, it[1], it[5]); b.check:SetShown(ownedWhere(it[1]) ~= nil) end
+      end
+    end
+    y = y - 8
+    costTitle:ClearAllPoints(); costTitle:SetPoint("TOPLEFT", 2, y); y = y - 28
+    for _, r in ipairs(mats) do r:Hide() end
+    local list, _, sum, unknown = costs(c)
+    local n = 0
+    local function put()
+      n = n + 1
+      local r = matRow(n); r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, y); r:Show(); y = y - 37
+      r.map:Hide(); r.val:ClearAllPoints(); r.val:SetPoint("RIGHT", -10, 0)
+      return r
+    end
+    for _, qid in ipairs(qs) do
+      local fee = up.fee[qid]
+      if fee then
+        local r, q, done = put(), quest(qid, c), isQuestDone(qid)
+        r.id = nil; r.icon:SetTexture("Interface\\Icons\\INV_Misc_Coin_01"); FLT.Desat(r.icon, done)
+        r.name:SetText(string.format(L["Gold for %s"], q and q.giver and (FLT.Name and FLT.Name(q.giver) or q.giver) or "?"))
+        r.name:SetTextColor(FLT.TextC(unpack(done and DIM or TEXT)))
+        r.sub:SetText(q and (FLT.Name and FLT.Name(q.name) or q.name) or "")
+        r.val:SetText(done and L["Done"] or moneyText(fee * 10000)); r.val:SetTextColor(FLT.TextC(unpack(done and DIM or TEXT)))
+      end
+    end
+    for _, m in ipairs(list) do
+      local r, full = put(), m.need == 0
+      r.id = m.id; setItemIcon(r.icon, m.id); FLT.Desat(r.icon, m.done)
+      r.name:SetText(string.format("%d / %d  %s", m.have, m.n, itemName(m.id)))
+      if m.done then r.name:SetTextColor(FLT.TextC(unpack(DIM))) elseif full then r.name:SetTextColor(FLT.TextC(0.25, 1, 0.35)) else r.name:SetTextColor(FLT.TextC(unpack(TEXT))) end
+      local who, map, x, yy, inside = strsplit("|", UnitFactionGroup and UnitFactionGroup("player") == "Alliance" and up.fromA[m.id] or up.from[m.id] or "")
+      map, x, yy = tonumber(map), tonumber(x), tonumber(yy)
+      local where = zoneName(map) or insideName(inside)
+      if up.from[m.id] then
+        who = FLT.Name and FLT.Name(who) or who
+        r.sub:SetText(who .. (where and ("  " .. FLT.DOT .. "  " .. where) or "") .. (m.id == 22014 and ("  " .. FLT.DOT .. "  " .. L["Honored"]) or ""))
+      else r.sub:SetText(L["Auction house"]) end
+      if map and x and not full then
+        r.map:Show(); r.val:ClearAllPoints(); r.val:SetPoint("RIGHT", -62, 0)
+        r.map:SetScript("OnClick", function() FLT:ShowOnMap({ mapID = map, x = x, y = yy, zone = where, name = who }) end)
+      end
+      r.val:SetText(m.done and L["Done"] or full and "" or m.price and moneyText(m.price) or m.bound and L["to collect"] or L["no price"])
+      r.val:SetTextColor(FLT.TextC(unpack((m.price and not m.done) and TEXT or DIM)))
+    end
+    return y - 8
+  end
+
   render = function(c)
     local done, total = doneCount(c)
     dTitle:SetText(title(c))
@@ -452,7 +655,8 @@ local function createQuestView(body)
     local y = -50
     rewTitle:ClearAllPoints(); rewTitle:SetPoint("TOPLEFT", 2, y); y = y - 28
     for _, r in ipairs(items) do r:Hide() end
-    for i, id in ipairs(ids(c.r)) do
+    if upClass then rewTitle:SetText(L["You hand in"]); y = renderUpgrade(c, y) + 8 end
+    for i, id in ipairs(upClass and {} or ids(c.r)) do
       local r = itemRow(i); r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, y); r:Show(); y = y - 37
       r.id = id; r.itName = itemName(id)
       setItemIcon(r.icon, id); r.name:SetText(r.itName); r.name:SetTextColor(qualityColor(quality(id)))
@@ -465,10 +669,10 @@ local function createQuestView(body)
       local q = quest(id, c)
       if q then
         local r = stepRow(i); r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, y); r:Show(); r.qid = id
-        local isDone = FLT:IsQuestDone(id)
+        local isDone = isQuestDone(id)
         local logInfo = UI.DungeonHelpers and UI.DungeonHelpers.getQuestLogInfo
         local inLog, ready = false, false
-        if not isDone and logInfo then inLog, ready = logInfo({ id = id, name = q.name }) end
+        if not isDone and logInfo and not other() then inLog, ready = logInfo({ id = id, name = q.name }) end
         r.num:SetText(i)
         r.name:SetText(FLT.Name and FLT.Name(q.name) or q.name)
         if isDone or inLog then r.name:SetTextColor(FLT.TextC(0.25, 1, 0.35)) else r.name:SetTextColor(FLT.TextC(unpack(TEXT))) end
@@ -477,13 +681,14 @@ local function createQuestView(body)
         elseif ready then r.state:SetText(L["Ready to turn in"]); r.state:SetTextColor(FLT.TextC(1, 0.82, 0.20))
         elseif inLog then r.state:SetText(L["In log"]); r.state:SetTextColor(FLT.TextC(1, 0.82, 0.20))
         else r.state:SetText("") end
-        local zone = zoneName(q.map)
+        r.name:SetWidth((ready or isDone or inLog) and DW - 200 or DW - 130) -- (a long name not into the state)
+        local zone = zoneName(q.map) or insideName(q.inside)
         local who = q.giver and (FLT.Name and FLT.Name(q.giver) or q.giver) or "?"
         r.sub:SetText(who .. (zone and ("  " .. FLT.DOT .. "  " .. zone .. (q.x and string.format(" (%.1f, %.1f)", q.x, q.y) or "")) or ""))
         local e = data.ends and data.ends[id]
-        local eName, eMap, eX, eY
-        if e then eName, eMap, eX, eY = strsplit("|", e); eMap, eX, eY = tonumber(eMap), tonumber(eX), tonumber(eY) end
-        local eZone = zoneName(eMap)
+        local eName, eMap, eX, eY, eIn
+        if e then eName, eMap, eX, eY, eIn = strsplit("|", e); eMap, eX, eY = tonumber(eMap), tonumber(eX), tonumber(eY) end
+        local eZone = zoneName(eMap) or insideName(eIn)
         local eWho = eName and (FLT.Name and FLT.Name(eName) or eName) or "?"
         local function place(l, nm, zn, mp, x, yy)
           l.text:SetText(nm .. (zn and ("  " .. FLT.DOT .. "  " .. zn .. (x and string.format(" (%.1f, %.1f)", x, yy) or "")) or ""))
@@ -516,6 +721,14 @@ local function createQuestView(body)
       end
     end
     note:ClearAllPoints(); note:SetPoint("TOPLEFT", 2, y - 6)
+    if upClass then
+      local SU = FLT.SkillUp
+      local hint = L["Auction prices come from Auctionator or TSM and count only what you still need (your bags and bank). The set pieces are used up; pick the version for your spec at every turn-in."]
+      if not (SU and SU.HasAHPrices and SU.HasAHPrices()) then hint = L["Needs Auctionator or TSM: the auction house prices come from them."] .. "\n" .. hint end
+      if other() then hint = L["Not your class: the whole chain is shown, without your quests and materials."] .. "\n" .. hint end
+      note:SetText(hint); detail:SetHeight(-y + (note:GetStringHeight() or 40) + 16)
+      return
+    end
     note:SetText(L["Green = done   Green text = in log   A green check marks the rewards you own. Click a quest for start, turn-in and objective; Map: where to go next."])
     y = y - 44
     detail:SetHeight(-y)
@@ -524,14 +737,22 @@ local function createQuestView(body)
   function view:Refresh(keepScroll)
     for _, r in ipairs(rows) do r:Hide() end
     local list = {}
-    for _, c in ipairs(data.chains) do if sideOK(c) then list[#list + 1] = c end end
-    -- the chains for the own class first, then by level
-    table.sort(list, function(a, b)
-      local ma, mb = mine(a), mine(b)
-      if ma ~= mb then return ma end
-      return (a.lv or 0) < (b.lv or 0)
-    end)
     local sel
+    if upClass then
+      list = stages()
+      if selected and not keepScroll and selected.cls ~= upClass() then selected = list[selected.stage] end -- another class: the same stage
+      if not selected then -- the first time: the stage you are in
+        for _, c in ipairs(list) do local d, n = doneCount(c); if d < n then selected = c; break end end
+      end
+    else
+      for _, c in ipairs(data.chains) do if sideOK(c) then list[#list + 1] = c end end
+      -- the chains for the own class first, then by level
+      table.sort(list, function(a, b)
+        local ma, mb = mine(a), mine(b)
+        if ma ~= mb then return ma end
+        return (a.lv or 0) < (b.lv or 0)
+      end)
+    end
     for _, c in ipairs(list) do if c == selected then sel = c end end
     sel = sel or list[1]; selected = sel
     local y = -2
@@ -550,6 +771,23 @@ local function createQuestView(body)
       r.card:SetSelected(c == sel)
     end
     more:ClearAllPoints(); more:SetPoint("TOPLEFT", 8, y - 4); y = y - 24
+    if upClass then -- what the whole chain still costs
+      local fees, sum, unknown, buy = 0, 0, 0, {}
+      for _, c in ipairs(list) do
+        local _, f, s, u, b = costs(c)
+        fees, sum, unknown = fees + f, sum + s, unknown + u
+        for _, it in ipairs(b) do buy[#buy + 1] = it end
+      end
+      local t = "|cffffd100" .. L["Still to pay for the whole chain"] .. "|r\n" .. L["Gold for the quests"] .. ": " .. moneyText(fees) .. "\n"
+        .. L["Materials"] .. ": " .. moneyText(sum)
+      if unknown > 0 then t = t .. "  |cff9d9d9d(" .. string.format(L["%d without a price"], unknown) .. ")|r" end
+      more:SetText(t .. "\n" .. L["Total"] .. ": |cffffd100" .. moneyText(fees + sum) .. "|r")
+      y = y + 24 - 8 - math.max(56, more:GetStringHeight() or 56)
+      local target = FLT.SkillUp and FLT.SkillUp.ShoppingTarget and FLT.SkillUp.ShoppingTarget()
+      sendB.buy = buy; sendB:SetShown(target ~= nil and #buy > 0)
+      sendB:SetLabel(target == "tsm" and L["Copy for TSM"] or L["Send to Auctionator"])
+      if sendB:IsShown() then sendB:ClearAllPoints(); sendB:SetPoint("TOPLEFT", 6, y - 4); y = y - 32 end
+    end
     lsf.child:SetHeight(math.max(1, -y))
     if not keepScroll then lsf:SetVerticalScroll(0) end
     if sel then render(sel) end
@@ -630,6 +868,15 @@ local function createArmoryPanel(parent)
   local otherB = UI.GoldButton(tabBar, L["Other Sets"], 170, 24, nil, 12)
   local repB = UI.GoldButton(tabBar, L["Reputation"], 126, 24, nil, 12)
   repB:SetScript("OnClick", function() if not pvpRep then pvpRep = true; show("pvp") end end)
+  local upQuests = false -- Dungeon Sets shows the Tier 0.5 chain instead of a set list (6.22.0-beta10)
+  local upB = UI.GoldButton(tabBar, L["T0.5 quests"], 126, 24, nil, 12)
+  upB:SetScript("OnClick", function() if not upQuests then upQuests = true; show("dungeon") end end)
+  UI.NewMark(upB, string.format(L["New in OneForAll %s."], "6.22.0")):SetPoint("RIGHT", -6, 0)
+  -- a set button leaves those two again; true = the page was drawn anew
+  local function leaveExtra()
+    if pvpRep and current == "pvp" then pvpRep = false; show(current); return true end
+    if upQuests and current == "dungeon" then upQuests = false; show(current); return true end
+  end
   -- a long source name ends with "..." on the button, the whole name is in its tooltip (user 22.10.)
   otherB._label:SetWidth(170 - 40); otherB._label:SetWordWrap(false)
   otherB:SetScript("OnEnter", function(self)
@@ -663,7 +910,7 @@ local function createArmoryPanel(parent)
         end
       end
     end
-    local inRep = current == "pvp" and pvpRep
+    local inRep = (current == "pvp" and pvpRep) or (current == "dungeon" and upQuests)
     for i, b in ipairs(tabButtons) do
       local t = tabs and tabs[i]
       b:SetShown(t ~= nil)
@@ -676,13 +923,15 @@ local function createArmoryPanel(parent)
     otherB:SetLabel(isOther and L[pick] or L["Other Sets"]); otherB:SetActive(isOther and not inRep)
     otherB:SetShown(tabs ~= nil and #otherSubs(current) > 0)
     otherB:ClearAllPoints(); otherB:SetPoint("LEFT", tabButtons[tabs and #tabs or 1], "RIGHT", 10, 0)
+    upB:SetShown(current == "dungeon"); upB:SetActive(inRep)
+    upB:ClearAllPoints(); upB:SetPoint("LEFT", otherB:IsShown() and otherB or tabButtons[tabs and #tabs or 1], "RIGHT", 10, 0)
     repB:SetShown(current == "pvp"); repB:SetActive(inRep)
     repB:ClearAllPoints(); repB:SetPoint("LEFT", otherB:IsShown() and otherB or tabButtons[tabs and #tabs or 1], "RIGHT", 10, 0)
   end
   for i = 1, 4 do
     local b = UI.GoldButton(tabBar, "", 126, 24, nil, 12)
     if i == 1 then b:SetPoint("LEFT", 0, 0) else b:SetPoint("LEFT", tabButtons[i - 1], "RIGHT", 6, 0) end
-    b:SetScript("OnClick", function() tabPick[current] = i; if pvpRep and current == "pvp" then pvpRep = false; show(current) else paintTabs(); if refreshSets then refreshSets() end end end)
+    b:SetScript("OnClick", function() tabPick[current] = i; if not leaveExtra() then paintTabs(); if refreshSets then refreshSets() end end end)
     tabButtons[i] = b
   end
   otherB:SetScript("OnClick", function(self)
@@ -694,7 +943,7 @@ local function createArmoryPanel(parent)
     -- wide enough for the longest name (the list was narrower than its text, user 22.10.)
     UI.OpenDropDown(self, opts, tabPick[current], function(k)
       tabPick[current] = k
-      if pvpRep and current == "pvp" then pvpRep = false; show(current) else paintTabs(); if refreshSets then refreshSets() end end
+      if not leaveExtra() then paintTabs(); if refreshSets then refreshSets() end end
     end,
       math.max(220, math.floor(longest * 7.6 + 44)))
   end)
@@ -773,6 +1022,7 @@ local function createArmoryPanel(parent)
 
   refreshSets = function(keepScroll)
     if current == "gear" then return end
+    if current == "dungeon" and upQuests then views.up:Refresh(keepScroll); return end
     if not views.sets:IsShown() then return end
     local list = filteredSets(current)
     for _, r in ipairs(setRows) do r:Hide() end
@@ -1193,6 +1443,17 @@ local function createArmoryPanel(parent)
   views.gear = gear
   local questView = createQuestView(body)
   views.quests = questView
+  views.up = createQuestView(body, function() return P.class or playerClass() end)
+  -- another price source, a new scan: the open costs follow
+  if FLT.SkillUp and FLT.SkillUp.OnSourceChange then
+    local waiting = false
+    local function again() waiting = false; if views.up:IsVisible() then views.up:Refresh(true) end end
+    FLT.SkillUp.OnSourceChange(again)
+    FLT.SkillUp._onScan = function() -- (a scan can report more than once)
+      if waiting or not views.up:IsVisible() then return end
+      waiting = true; C_Timer.After(1, again)
+    end
+  end
   -- 6.7.0: every character of the account (UI/Characters.lua)
   local charView = UI.CreateCharView and UI.CreateCharView(body)
   views.chars = charView
@@ -1231,6 +1492,9 @@ local function createArmoryPanel(parent)
         filterBar:Hide()                -- the buttons stay where they are, so nothing jumps under the mouse)
         repView:ClearAllPoints(); repView:SetPoint("TOPLEFT", 0, -68); repView:SetPoint("BOTTOMRIGHT", 0, 0)
         repView:Show(); refreshRep()
+      elseif key == "dungeon" and upQuests then
+        views.up:ClearAllPoints(); views.up:SetPoint("TOPLEFT", 0, -68); views.up:SetPoint("BOTTOMRIGHT", 0, 0)
+        views.up:Show(); views.up:Refresh()
       else
         setView:ClearAllPoints(); setView:SetPoint("TOPLEFT", 0, tabs and -68 or -36); setView:SetPoint("BOTTOMRIGHT", 0, 0)
         setView:Show(); refreshSets()
