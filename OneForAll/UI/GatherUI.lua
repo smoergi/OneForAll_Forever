@@ -42,8 +42,21 @@ function FLT.SkillKey(name)
   if LOCK_NAMES[name] then return "Lockpicking" end
   return FLT.ProfKey and FLT.ProfKey(name) or name
 end
+-- Lockpicking: rank, cap, name in the client's language; nil = not learned. The Forever client has no old skill list and Lockpicking is
+-- not among GetProfessions - only C_SkillInfo knows it, by its skill line (633), in every language (6.23.0, Discord web3universe.markus)
+function FLT.LockpickSkill()
+  local get = type(C_SkillInfo) == "table" and C_SkillInfo.GetSkillLineInfoByID
+  if not get then return nil end
+  local ok, info = pcall(get, 633)
+  local rank = ok and type(info) == "table" and tonumber(info.rank) or 0
+  if rank > 0 then return rank, tonumber(info.maxRank), info.name end
+end
 -- your skill and its current cap in a profession (from the skill list, read when asked); nil = not learned
 function FLT.ProfSkill(prof)
+  if prof == "Lockpicking" then
+    local rank, max = FLT.LockpickSkill()
+    if rank then return rank, max end
+  end
   -- the Forever client lists professions with GetProfessions (beta15: Herbalism showed "Not learned yet" with the skill lines alone)
   if GetProfessions and GetProfessionInfo then
     local list = { GetProfessions() }

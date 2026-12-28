@@ -810,6 +810,22 @@ add({ key = "reals", label = N"Tarnished Undermine Reals", icon = "Interface\\Ic
     if FLT.UI.ArmoryReals then FLT.UI.ArmoryReals() end
   end })
 
+-- 6.23.0-beta12 (user 28.12.2026: "den quest-item remover auch als option in die info-bar ... immer mal zwischendurch hinklicken")
+add({ key = "questitems", label = N"Leftover quest items", icon = "Interface\\Icons\\INV_Misc_Note_01", new = "6.23.0", events = { "BAG_UPDATE_DELAYED", "QUEST_TURNED_IN", "QUEST_REMOVED", "QUEST_ACCEPTED" },
+  text = function()
+    local Q, n = FLT.QoL, 0
+    if not (Q and Q.LeftoverQuestItems) then return grey("-") end
+    for _ in pairs(Q.LeftoverQuestItems()) do n = n + 1 end
+    return n > 0 and ("|cffffd200" .. n .. "|r") or grey("0")
+  end,
+  tip = function(tt)
+    local Q, any = FLT.QoL, false
+    for _, e in pairs(Q and Q.LeftoverQuestItems and Q.LeftoverQuestItems() or {}) do any = true; tt:AddDoubleLine(e.link, "x" .. e.count, 1, 1, 1, 1, 1, 1) end
+    if not any then tt:AddLine(L["No leftover quest items in your bags."], 0.8, 0.8, 0.8, true) end
+  end,
+  clickText = N"Click: light them up in your bags",
+  click = function() if FLT.QoL and FLT.QoL.ShowLeftovers then FLT.QoL.ShowLeftovers() end end })
+
 -- Gear sets (6.11.0-beta16, user 07.12.2026: "im info-panel braeuchten wir dann die moeglichkeit das gear auszuwaehlen und direkt
 -- anzulegen"): shows the set that is worn; a click lists the sets of Armory > Gear Sets, picking one puts it on
 add({ key = "gearsets", label = N"Gear Sets", icon = "Interface\\Icons\\INV_Chest_Chain_04", events = { "PLAYER_EQUIPMENT_CHANGED" },
@@ -845,13 +861,7 @@ add({ key = "gearsets", label = N"Gear Sets", icon = "Interface\\Icons\\INV_Ches
     UI.OpenDropDown(c, opts, cur, function(k)
       if k == "open" then FLT:OpenPanel("armory"); if FLT.UI.ArmoryGearSets then FLT.UI.ArmoryGearSets() end return end
       local set = sets[k]
-      if not set then return end
-      local missing, stuck = GV.EquipSet(set)
-      if stuck == "combat" then FLT.Msg(L["You cannot change gear sets in combat."])
-      else
-        if missing and missing > 0 then FLT.Msg(string.format(L["%d item(s) of the set are not in your bags."], missing)) end
-        if type(stuck) == "number" and stuck > 0 then FLT.Msg(string.format(L["%d item(s) could not be taken off: your bags are full."], stuck)) end
-      end
+      if set then GV.EquipTold(set) end
     end, 260)
   end })
 
@@ -1564,14 +1574,14 @@ fillMain = function()
   end
   for _, k in ipairs(ORDER) do
     if not E[k].blizz then
-      opts[#opts + 1] = { key = k, label = L[E[k].label], checked = ch[k], hover = hideSub, pick = function() toggleItem(k); fillMain() end }
+      opts[#opts + 1] = { key = k, label = L[E[k].label], checked = ch[k], new = E[k].new, hover = hideSub, pick = function() toggleItem(k); fillMain() end }
     end
   end
   if ch.gold and #goldChars() > 0 then
     opts[#opts + 1] = { key = "#gold", label = L["Remove a character from the gold list"], sub = true, hover = showSub, pick = showSub }
   end
   if ch.reagent and #(select(2, shownReagents())) > 1 then
-    opts[#opts + 1] = { key = "#reagent", label = L["Choose the class reagents"], sub = true, new = "6.22.0", hover = showSub, pick = showSub }
+    opts[#opts + 1] = { key = "#reagent", label = L["Choose the class reagents"], sub = true, hover = showSub, pick = showSub }
   end
   for _, sub in ipairs({ { "#blizz", N"Blizzard" }, { "#tabs", N"Addon tabs" }, #ldbElements() > 0 and { "#ldb", N"Other addons" } or nil }) do
     local n = 0; for _, k in ipairs(subKeys(sub[1])) do if ch[k] then n = n + 1 end end

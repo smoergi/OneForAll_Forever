@@ -24,8 +24,8 @@ end
 -- own professions (and Lockpicking): { {name, rank, max}, ... } - also for the tooltip of the Professions tab (UI/InfoBar.lua)
 function FLT.MyProfessions()
   local seen, rows = {}, {}
-  local function add(name, rank, maxRank)
-    local key = FLT.SkillKey and FLT.SkillKey(name) or name
+  local function add(name, rank, maxRank, key)
+    key = key or (FLT.SkillKey and FLT.SkillKey(name)) or name
     rank = tonumber(rank)
     if not rank or not key or seen[key] or not ((FLT.PROF_SPELLS and FLT.PROF_SPELLS[key]) or key == "Lockpicking") then return end
     seen[key] = true; rows[#rows + 1] = { name, rank, tonumber(maxRank) }
@@ -42,7 +42,11 @@ function FLT.MyProfessions()
       if not header then add(n, r, m) end
     end
   end
-  return rows
+  if FLT.LockpickSkill then -- (UI/GatherUI.lua; the Forever client)
+    local r, m, n = FLT.LockpickSkill()
+    if r then add(n or "Lockpicking", r, m, "Lockpicking") end
+  end
+  return rows, seen.Lockpicking
 end
 
 -- resting when the player pressed Logout / Quit (6.9.0-beta9, user 04.12.: "smoergi temp hat sich im gasthaus ausgeloggt, steht aber auf
@@ -183,10 +187,14 @@ local function run()
   end
   if dirty.talents and FLT.TalentPointsPerTree then
     local ok, pts = pcall(FLT.TalentPointsPerTree)
-    if ok and type(pts) == "table" then d.pts = { pts[1] or 0, pts[2] or 0, pts[3] or 0 } end
+    if ok and type(pts) == "table" then d.pts = { pts[1] or 0, pts[2] or 0, pts[3] or 0, bear = pts.bear } end
   end
   if dirty.gear then gear(d) end
-  if dirty.profs then local p = FLT.MyProfessions(); if #p > 0 then d.profs = p end end
+  if dirty.profs then
+    -- early after login the profession book can be empty: Lockpicking alone does not wipe what was noted
+    local p, lock = FLT.MyProfessions()
+    if #p > 1 or (#p == 1 and not (lock and #(d.profs or {}) > 1)) then d.profs = p end
+  end
   if dirty.rep then rep(d) end
   if dirty.bags then d.bags = count(BAGS, d.bags) end
   if dirty.gold and FLT.SaveGold then FLT.SaveGold(dirty.gold == "money") end -- OneForAllDB.infoGold (UI/InfoBar.lua), also with the info bar off

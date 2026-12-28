@@ -569,7 +569,7 @@ refresh = function()
     i = i + 1
     local r = row(i)
     r.e = nil; r.bg:SetColorTexture(0, 0, 0, 0)
-    r.num:SetText(""); r.icon:Hide(); r.x:Hide(); r.sub:Hide(); r.map:Hide(); r.tgt:Hide(); r.log:Hide(); if r.new then r.new:Hide() end
+    r.num:SetText(""); r.icon:Hide(); r.x:Hide(); r.sub:Hide(); r.map:Hide(); r.tgt:Hide(); r.log:Hide();
     r.title:ClearAllPoints(); r.title:SetPoint("TOPLEFT", 4, -4); r.title:SetPoint("RIGHT", -4, 0)
     r.title:SetText(text); r.title:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
     r:EnableMouse(false)
@@ -605,8 +605,6 @@ refresh = function()
     elseif sub and e.loc and e.kind ~= "do" then sub = sub:gsub("%s*%(%-?[%d%.]+, %-?[%d%.]+%)$", "") end -- the Map button shows the place
     if e.lead then sub = (sub and (sub .. "\n") or "") .. "|cff99d9ff" .. string.format(L["Take %s first: it is gone once you have this quest."], FLT.Name and FLT.Name(e.lead) or e.lead) .. "|r" end
     if not e.main and forNames(e) ~= "" then sub = (sub and (sub .. "\n") or "") .. "|cff808080" .. string.format(L["for: %s"], forNames(e)) .. "|r" end
-    if e.kind == "get" and not r.new then r.new = UI.NewMark(r, string.format(L["New in OneForAll %s."], "6.22.0")); r.new:SetPoint("BOTTOMRIGHT", -4, 4) end
-    if r.new then r.new:SetShown(e.kind == "get") end
     r.sub:SetWidth(w - 46 - (e.kind == "get" and map and 40 or 0)); -- (a long text not under the buttons)
     r.sub:SetText(sub or ""); r.sub:SetShown(sub ~= nil and sub ~= ""); r.sub:SetTextColor(0.72, 0.72, 0.72)
     local h = 22 + ((sub and sub ~= "") and ((r.sub:GetStringHeight() or 12) + 4) or 0)

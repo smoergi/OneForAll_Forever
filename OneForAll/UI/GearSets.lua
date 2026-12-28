@@ -416,7 +416,7 @@ function UI.CreateGearSetView(body)
     end)
     b:HookScript("OnLeave", function() GameTooltip:Hide() end)
   end
-  local detail = CreateFrame("Frame", nil, right); detail:SetPoint("TOPLEFT", 14, -10); detail:SetPoint("TOPRIGHT", -14, -10); detail:SetHeight(128)
+  local detail = CreateFrame("Frame", nil, right); detail:SetPoint("TOPLEFT", 14, -10); detail:SetPoint("TOPRIGHT", -14, -10); detail:SetHeight(142)
   UI.Card(detail, detail, 6, { 0.28, 0.25, 0.20, 0.90 }, { 0.07, 0.07, 0.08, 0.92 }, "BACKGROUND", 0)
   -- the set's icon: a click folds out the icons to pick from (its items' and a few general ones)
   local iconBtn = iconButton(detail, 56); iconBtn:SetPoint("TOPLEFT", 12, -12)
@@ -490,14 +490,14 @@ function UI.CreateGearSetView(body)
   local equipBtn = UI.GoldButton(detail, L["Equip"], 100, 24, nil, 12); equipBtn:SetPoint("TOPLEFT", 12, -76) -- (beta33: at the far left, under the icon)
   tip(equipBtn, L["Equip"], L["Puts this set on as you see it here. Items in the bank cannot be put on from here. Not in combat."])
   equipBtn:SetScript("OnClick", function()
-    if not draft then return end
-    local missing, stuck = GV.EquipSet(draft)
-    if stuck == "combat" then if FLT.Msg then FLT.Msg(L["You cannot change gear sets in combat."]) end
-    elseif FLT.Msg then
-      if missing and missing > 0 then FLT.Msg(string.format(L["%d item(s) of the set are not in your bags."], missing)) end
-      if type(stuck) == "number" and stuck > 0 then FLT.Msg(string.format(L["%d item(s) could not be taken off: your bags are full."], stuck)) end
-    end
+    if draft then GV.EquipTold(draft) end
   end)
+  -- Auto switch (6.23.0-beta8, UI/GearSwitch.lua); under Equip since beta10 (user 28.12.2026: "dann waeren die zwei button zusammen die
+  -- equippen koennen")
+  local autoBtn = UI.GoldButton(detail, L["Auto switch"], 100, 24, nil, 12); autoBtn:SetPoint("TOPLEFT", equipBtn, "BOTTOMLEFT", 0, -6)
+  tip(autoBtn, L["Auto switch"], L["Switches to a gear set when you change your talents or enter a dungeon, raid or battleground - with a question first or by itself."])
+  autoBtn:SetScript("OnClick", function() if FLT.GearSwitch then FLT.GearSwitch.Toggle() end end)
+  UI.NewMark(autoBtn, string.format(L["New in OneForAll %s."], "6.23.0")):SetPoint("LEFT", autoBtn, "RIGHT", 2, 0)
   local saveBtn = UI.GoldButton(detail, L["Save"], 100, 24, nil, 12); saveBtn:SetPoint("LEFT", equipBtn, "RIGHT", 8, 0)
   tip(saveBtn, L["Save"], L["Saves the name, icon, specs and items as you set them here. Picking another set or leaving the page drops unsaved changes."])
   -- (under the button: beside it Delete covered it, user 07.12.2026)
@@ -536,7 +536,7 @@ function UI.CreateGearSetView(body)
     if not set then return end
     UI.Confirm(string.format(L["Delete the gear set \"%s\"?"], set.name), function() if selected == set then pick(nil) end; GV.DeleteSet(set) end)
   end)
-  local note = newText(right, "GameFontHighlightSmall", nil, DIM); note:SetPoint("TOPLEFT", 16, -146); note:SetPoint("RIGHT", -16, 0); note:SetWordWrap(true)
+  local note = newText(right, "GameFontHighlightSmall", nil, DIM); note:SetPoint("TOPLEFT", 16, -160); note:SetPoint("RIGHT", -16, 0); note:SetWordWrap(true)
   -- 6.14.0-beta25 (user 10.12.2026: "Quicktip ... SHIFT-Rightclick auf ein upgrade in den bags"): under the list, while that switch is on
   local quick = newText(right, "GameFontHighlightSmall", nil, DIM); quick:SetPoint("BOTTOMLEFT", 16, 8); quick:SetPoint("RIGHT", -16, 0)
   quick:SetWordWrap(true)
@@ -545,10 +545,10 @@ function UI.CreateGearSetView(body)
   local empty = newText(right, "GameFontHighlight", nil, DIM); empty:SetPoint("TOPLEFT", 16, -20); empty:SetPoint("RIGHT", -16, 0); empty:SetWordWrap(true)
 
   -- the sets: the title with "New set" at its right end, then the list
-  local listTitle = UI.SectionTitle(right, L["Your gear sets"], 14, -186, -130)
-  local newBtn = UI.GoldButton(right, L["New set"], 110, 22, nil, 11); newBtn:SetPoint("TOPRIGHT", -14, -182)
+  local listTitle = UI.SectionTitle(right, L["Your gear sets"], 14, -200, -130)
+  local newBtn = UI.GoldButton(right, L["New set"], 110, 22, nil, 11); newBtn:SetPoint("TOPRIGHT", -14, -196)
   local lsf = FLT.SkinBlizz(CreateFrame("ScrollFrame", nil, right, "UIPanelScrollFrameTemplate"))
-  lsf:SetPoint("TOPLEFT", 14, -212); lsf:SetPoint("BOTTOMRIGHT", -30, 36)
+  lsf:SetPoint("TOPLEFT", 14, -226); lsf:SetPoint("BOTTOMRIGHT", -30, 36)
   local list = CreateFrame("Frame", nil, lsf); list:SetSize(300, 1); lsf:SetScrollChild(list)
   UI.AutoHideScrollBar(lsf); UI.WheelStep(lsf, 52)
   -- beta22 (user 07.12.2026: "unten rechts in der ecke ... einen button 'Fill with equipped' der gleich alle plaetze befuellt mit
@@ -658,6 +658,6 @@ function UI.CreateGearSetView(body)
     if self.RegisterEvent then self:RegisterEvent("UNIT_MODEL_CHANGED"); self:RegisterEvent("PLAYER_EQUIPMENT_CHANGED"); self:RegisterEvent("BAG_UPDATE_DELAYED")
       self:RegisterEvent("BANKFRAME_OPENED"); self:RegisterEvent("PLAYERBANKSLOTS_CHANGED") end
   end)
-  view:SetScript("OnHide", function(self) fly:Hide(); picker:Hide(); if self.UnregisterAllEvents then self:UnregisterAllEvents() end end)
+  view:SetScript("OnHide", function(self) fly:Hide(); picker:Hide(); if FLT.GearSwitch then FLT.GearSwitch.Close() end; if self.UnregisterAllEvents then self:UnregisterAllEvents() end end)
   return view
 end

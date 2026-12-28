@@ -97,6 +97,8 @@ local function weightsFor(pick)
   if not ok then pts = nil end
   local tree, best = nil, 0
   for i = 1, 3 do if pts and (pts[i] or 0) > best then tree, best = i, pts[i] end end
+  -- a feral druid with bear talents: "Feral (Bear)", the 4th spec (6.23.0-beta5, Discord shemshari 30.11.2026)
+  if tree == 2 and cls == "DRUID" and pts.bear and data.specs[4] then tree = 4 end
   autoTree = tree
   -- own weights (5.7.3, Discord sparkledooks, user 27.10.): OneForAllCharDB.gearCustom, edited in the planner
   local custom = type(pick) == "table" and pick or (pick == "custom" and type(CDB().gearCustom) == "table" and CDB().gearCustom)
@@ -404,12 +406,22 @@ function GV.SetSpec(i)
   if FLT.QoL and FLT.QoL.BuffSpecChanged then FLT.QoL.BuffSpecChanged() end -- (buffs watched for one spec only, 6.13.0-beta2)
 end
 
+-- 6.23.0-beta7: class line, ranged hit and weapon speed of an item are asked right after each other - the last tooltip read is kept,
+-- so the game builds it once per item (not kept while the client
+-- has no data: "Retrieving item information")
+local tipId, tipData
+local function tipOf(id)
+  if tipId == id then return tipData end
+  local data = type(C_TooltipInfo) == "table" and C_TooltipInfo.GetItemByID and C_TooltipInfo.GetItemByID(id) or nil
+  if data and data.lines and data.lines[1] and GetItemInfo and GetItemInfo(id) then tipId, tipData = id, data end
+  return data
+end
 -- weapon speed is not in GetItemStats: read it once from the item's tooltip data
 local function weaponSpeed(id)
   local s = speeds[id]
   if s ~= nil then return s or nil end
   s = false
-  local data = type(C_TooltipInfo) == "table" and C_TooltipInfo.GetItemByID and C_TooltipInfo.GetItemByID(id)
+  local data = tipOf(id)
   for _, line in ipairs(data and data.lines or {}) do
     local rt = FLT.Str(line.rightText) or ""
     local v = rt:match("(%d+[%.,]%d+)")
@@ -435,7 +447,7 @@ local function rangedHit(id)
   local v = rangedHits[id]
   if v ~= nil then return v or nil, true end
   if not (type(C_TooltipInfo) == "table" and C_TooltipInfo.GetItemByID) then return nil, true end -- (no such API: nothing to wait for)
-  local data = C_TooltipInfo.GetItemByID(id)
+  local data = tipOf(id)
   if not (data and data.lines and data.lines[1]) then return nil, false end -- no data yet: asked again next time
   v = false
   for _, line in ipairs(data.lines) do
@@ -455,7 +467,7 @@ local classPat
 local function forMyClass(id)
   local ok = classOK[id]
   if ok ~= nil then return ok end
-  local data = type(C_TooltipInfo) == "table" and C_TooltipInfo.GetItemByID and C_TooltipInfo.GetItemByID(id)
+  local data = tipOf(id)
   if not (data and data.lines and data.lines[1]) then return true end -- no data yet: ask again later
   classPat = classPat or ("^" .. (type(ITEM_CLASSES_ALLOWED) == "string" and ITEM_CLASSES_ALLOWED or "Classes: %s"):gsub("[%^%$%(%)%.%[%]%*%+%-%?]", "%%%0"):gsub("%%s", "(.+)") .. "$")
   ok = true
@@ -708,11 +720,11 @@ local function fits(loc, hand, dw)
 end
 -- the best pair with the item: value, the partner's ID (nil = none in bags / bank), the hand the partner goes to, true when
 -- the partner lies in the bank
-local function bestPair(id, loc, link)
+local function bestPair(id, loc, link, only) -- only = 16 / 17: the item in this hand
   local dw = dualWield()
   local best, bestP, bestHand, bestBank
   for _, hand in ipairs({ 16, 17 }) do
-    if fits(loc, hand, dw) then
+    if fits(loc, hand, dw) and (not only or hand == only) then
       local v = itemValue(id, hand, link)
       if v then
         local other = hand == 16 and 17 or 16
@@ -736,7 +748,9 @@ GV._bagDirty = function() bagDirty = true end -- tests
 
 -- Value of an item and the change against what is worn: value, delta (nil = no data yet / not gear). With the link the
 -- random bonus counts (user 05.11.: "... of the Bear" in the bags was valued without its stats - always a downgrade)
-function GV.Upgrade(id, link)
+-- only (6.23.0-beta5, Discord venrpg 07.12.2026: the main hand's list showed what a weapon gains in the off hand): 16 / 17 = a one-hand
+-- weapon is valued for this hand and compared with what is worn there; nil = the hand where it gains most
+function GV.Upgrade(id, link, only)
   local _, _, _, loc, _, cid, sub = GetItemInfoInstant(id)
   local slots = loc and FLT.GEAR_LOC_SLOTS and FLT.GEAR_LOC_SLOTS[loc]
   if not slots then return nil end
@@ -756,7 +770,7 @@ function GV.Upgrade(id, link)
   if HAND_LOC[loc] then
     local mh = GetInventoryItemID and GetInventoryItemID("player", 16)
     if mh and select(4, GetItemInfoInstant(mh)) == "INVTYPE_2HWEAPON" then
-      local pair, partner, hand, inBank = bestPair(id, loc, link)
+      local pair, partner, hand, inBank = bestPair(id, loc, link, loc == "INVTYPE_WEAPON" and (only == 16 or dualWield()) and only or nil)
       if not pair or (OH_LOC[loc] and not partner) then return v end
       local base2 = wornValue(16)
       if not base2 then return v end
@@ -774,6 +788,9 @@ function GV.Upgrade(id, link)
     end
     local a, b = wornValue(16), wornValue(17)
     base = a and b and (a + b); cover = { 16, 17 }
+  elseif only and loc == "INVTYPE_WEAPON" and (only == 16 or dualWield()) then
+    v, base, replaced, cover = itemValue(id, only, link), wornValue(only), only, { only }
+    if not v then return nil end
   elseif #slots == 2 and (loc ~= "INVTYPE_WEAPON" or (FLT.CanDualWield() and select(6, GetItemInfoInstant(GetInventoryItemID("player", 17) or 0)) == 2)) then
     local a, b = wornValue(slots[1]), wornValue(slots[2])
     if a and b then
@@ -838,8 +855,8 @@ local function kindOf(d, tot)
   if pct >= 0.1 then return "up", pct elseif pct <= -0.1 then return "down", -pct end
   return "same"
 end
-function GV.Change(id, link)
-  local v, d, equipped, base, replaced, sd, wornThere, partner, hand, inBank = GV.Upgrade(id, link)
+function GV.Change(id, link, only)
+  local v, d, equipped, base, replaced, sd, wornThere, partner, hand, inBank = GV.Upgrade(id, link, only)
   if not v then return nil end
   if equipped then return "worn" end
   if not d then return nil end
@@ -1054,14 +1071,19 @@ end
 local EMPTY = {}
 local fixHands -- (below, at GV.PutItem)
 local syncLinks, linksSynced -- (below)
-function GV.Sets()
-  if Who.Data and Who.Data() then return EMPTY end
+-- the played character's sets, also while the Gear Planner plans for another one (6.23.0-beta3: the bags are still his - the bag mark, the
+-- bags full helper and the question before selling must know them)
+local function ownSets()
   local t = setDB()
-  if t then
+  if t and not (Who.Data and Who.Data()) then
     fixHands(t)
     if not linksSynced then linksSynced = true; linksSynced = syncLinks(t) end
   end
   return t or EMPTY
+end
+function GV.Sets()
+  if Who.Data and Who.Data() then return EMPTY end
+  return ownSets()
 end
 -- something about the sets changed: the pairs, every Value that compares with a set, the arrows; listeners (the Gear Sets page)
 local setWatch = {}
@@ -1173,6 +1195,7 @@ function GV.DeleteSet(set)
     if s == set then
       table.remove(db, i)
       if OneForAllCharDB.gearBase == set.name then OneForAllCharDB.gearBase = nil end
+      if FLT.GearSwitch then FLT.GearSwitch.Renamed(set.name, nil) end
       setsChanged(); return true
     end
   end
@@ -1184,6 +1207,7 @@ function GV.RenameSet(set, name)
   if type(OneForAllCharDB) == "table" then
     if OneForAllCharDB.gearBase == set.name then OneForAllCharDB.gearBase = name end
     if OneForAllCharDB.gearSetLast == set.name then OneForAllCharDB.gearSetLast = name end
+    if FLT.GearSwitch then FLT.GearSwitch.Renamed(set.name, name) end
   end
   set.name = name
   setsChanged(); return true
@@ -1249,6 +1273,7 @@ function GV.SaveSet(set, draft)
   if type(OneForAllCharDB) == "table" then
     if OneForAllCharDB.gearBase == set.name then OneForAllCharDB.gearBase = name end
     if OneForAllCharDB.gearSetLast == set.name then OneForAllCharDB.gearSetLast = name end
+    if FLT.GearSwitch then FLT.GearSwitch.Renamed(set.name, name) end
   end
   set.name, set.icon, set.specs, set.items = name, draft.icon, {}, {}
   for k, v in pairs(draft.specs or EMPTY) do if v then set.specs[k] = true end end
@@ -1294,7 +1319,8 @@ local function equipAgain()
   local set = equipFor
   if not set or equipTries <= 0 then equipFor = nil; return end
   equipTries = equipTries - 1
-  if (InCombatLockdown and InCombatLockdown()) or (GetCursorInfo and GetCursorInfo()) or GV.SetWorn(set) then equipFor = nil; return end
+  if (InCombatLockdown and InCombatLockdown()) or (GetCursorInfo and GetCursorInfo()) or (SpellIsTargeting and SpellIsTargeting())
+    or GV.SetWorn(set) then equipFor = nil; return end
   GV.EquipSet(set, true)
   if equipTries > 0 then C_Timer.After(0.5, equipAgain) else equipFor = nil end
 end
@@ -1380,6 +1406,15 @@ function GV.EquipSet(set, again)
   end
   return missing, stuck
 end
+-- puts a set on and says in the chat what did not work -> false in combat
+function GV.EquipTold(set)
+  local missing, stuck = GV.EquipSet(set)
+  local msg = FLT.Msg or function() end
+  if stuck == "combat" then msg(L["You cannot change gear sets in combat."]); return false end
+  if missing and missing > 0 then msg(string.format(L["%d item(s) of the set are not in your bags."], missing)) end
+  if type(stuck) == "number" and stuck > 0 then msg(string.format(L["%d item(s) could not be taken off: your bags are full."], stuck)) end
+  return missing ~= nil
+end
 function GV.SetSpecs(set) return type(set) == "table" and set.specs or nil end
 -- beta27 (user 07.12.2026: "jedem set nur einen spec"): a set has ONE spec - picking it again takes it off, another one replaces it
 function GV.ToggleSetSpec(set, key)
@@ -1439,13 +1474,12 @@ end
 -- beta19 (user 07.12.2026: "wenn ein item in einem set gespeichert ist, sollte das in der tasche auch mit einem symbol verdeutlicht
 -- werden"): is this item (ID + random suffix) part of one of the sets
 function GV.InSet(link)
-  if Who.Data and Who.Data() then return false end
   if not inSet then
     -- (6.18.0-beta1, Discord refaim_vl 16.12.2026 "attempt to perform indexed assignment on upvalue 'inSet'": GV.Sets() can tidy the
     -- sets and so reset inSet while it is built - built in a local and kept at the end, like SetPairs)
     local t = {}
-    for _, set in ipairs(GV.Sets()) do
-      for _, l in pairs(set.items or EMPTY) do 
+    for _, set in ipairs(ownSets()) do
+      for _, l in pairs(set.items or EMPTY) do
         local _, plain = itemSig(l or nil)
         if plain then t[plain] = t[plain] or {}; t[plain][#t[plain] + 1] = l end
       end
@@ -1456,6 +1490,17 @@ function GV.InSet(link)
   local _, plain = itemSig(link)
   for _, l in ipairs(plain and inSet[plain] or EMPTY) do if sameItem(l, link) then return true end end
   return false
+end
+-- the names of the sets that hold this item, in the sets' order; nil = none (6.23.0-beta3: tooltip line, SetGuard)
+function GV.SetsOf(link)
+  if not GV.InSet(link) then return nil end
+  local out = {}
+  for _, set in ipairs(ownSets()) do
+    for _, l in pairs(set.items or EMPTY) do
+      if l and sameItem(l, link) then out[#out + 1] = set.name; break end
+    end
+  end
+  return #out > 0 and out or nil
 end
 -- beta19 (user 07.12.2026: "wenn man items hat, die fuer dieses set besser sind, dass ... dieser itemslot rot hinterlegt ist"): the
 -- slots of a set (or the page's unsaved copy: any table with specs and items) for which the player owns something better - worn,
@@ -1736,4 +1781,4 @@ function GV.Retarget()
   GV._reset(); wipe(alt)
   if FLT.GearMarks and FLT.GearMarks.Refresh then FLT.SafeCall("GearMarks", FLT.GearMarks.Refresh) end
 end
-GV._reset = function() W = nil; setWorn = nil; pairList = nil; baseGear = nil; wipe(values); resetWorn(); wipe(speeds); wipe(classOK); wipe(rangedHits); bagDirty = true; handsFixed = nil; linksSynced = nil end -- tests
+GV._reset = function() W = nil; setWorn = nil; pairList = nil; baseGear = nil; wipe(values); resetWorn(); wipe(speeds); wipe(classOK); wipe(rangedHits); tipId, tipData = nil, nil; bagDirty = true; handsFixed = nil; linksSynced = nil end -- tests

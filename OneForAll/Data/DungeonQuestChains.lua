@@ -1126,6 +1126,19 @@ FLT.QUEST_PREREQ_CHAINS = {
     { id = 95454, name = "The Honor of the Kor'kron" },
     { id = 96369, name = "Bad News for Folkar" },
   },
+  [97185] = { -- Justice and Retribution (Scholomance, Horde paladins; QuestieDB Forever)
+    { id = 97174, name = "A Worthy Endeavor" },
+    { id = 97175, name = "Due Sacrifice" },
+    { id = 97177, name = "Acts of Mercy" },
+    { id = 97176, name = "Exorcising Terrordale" },
+    { id = 97178, name = "Ott of Tarren Mill" },
+    { id = 97179, name = "Collection of Goods" },
+    { id = 97180, name = "Ott's Finest Work" },
+    { id = 97182, name = "An Offering of Vengeance" },
+    { id = 97186, name = "Manna-Enriched Horse Feed" },
+    { id = 97183, name = "Blessed Arcanite Barding" },
+    { id = 97184, name = "The Divination Scryer" },
+  },
   [97169] = { -- The Darkreaver Menace (Scholomance, Alliance)
     { id = 97168, name = "Material Assistance" },
   },
@@ -1145,6 +1158,17 @@ FLT.QUEST_PREREQ_CHAINS = {
 }
 
 FLT.QUEST_PREREQ_DETAILS = {
+  [97174] = { level = 60, requires = 60, objective = "Speak with Danitha Morr at Bandarion Keep in Tirisfal Glades.", pickup = "Breton Samuels, Tirisfal Glades (21.9, 45.2)", turnin = "Danitha Morr, Tirisfal Glades (22.1, 44.7)" },
+  [97175] = { level = 60, requires = 60, objective = "Travel to Orgrimmar and get High Priest Zayus's Exorcism Censer. You will need to make a donation of 150 gold in order to secure it.", pickup = "Danitha Morr, Tirisfal Glades (22.1, 44.7)", turnin = "Zayus, Orgrimmar (35.7, 86.9)" },
+  [97177] = { level = 60, requires = 60, objective = "Return the Exorcism Censer to Danitha Morr at Bandarion Keep in Tirisfal Glades.", pickup = "Zayus, Orgrimmar (35.7, 86.9)", turnin = "Danitha Morr, Tirisfal Glades (22.1, 44.7)" },
+  [97176] = { level = 60, requires = 60, objective = "Use the Exorcism Censer to drive out the tormented spirits in Terrordale. When you have destroyed 25 Terrordale Spirits, return to Danitha Morr at Bandarion Keep in Tirisfal Glades.", pickup = "Danitha Morr, Tirisfal Glades (22.1, 44.7)", turnin = "Danitha Morr, Tirisfal Glades (22.1, 44.7)" },
+  [97178] = { level = 60, requires = 60, objective = "Speak with Ott at the village of Tarren Mill in the Hillsbrad Foothills.", pickup = "Danitha Morr, Tirisfal Glades (22.1, 44.7)", turnin = "Ott, Hillsbrad Foothills (60.4, 26.2)" },
+  [97179] = { level = 60, requires = 60, objective = "Bring 40 Runecloth, 6 Arcanite Bars, 10 Arthas' Tears, 5 Stratholme Holy Water vials, and 150 gold to Ott in Hillsbrad Foothills.", pickup = "Ott, Hillsbrad Foothills (60.4, 26.2)", turnin = "Ott, Hillsbrad Foothills (60.4, 26.2)" },
+  [97180] = { level = 60, requires = 60, objective = "Take the Arcanite Barding to Danitha Morr at Bandarion Keep for inspection.", pickup = "Ott, Hillsbrad Foothills (60.4, 26.2)", turnin = "Danitha Morr, Tirisfal Glades (22.1, 44.7)" },
+  [97182] = { level = 60, requires = 60, objective = "Acquire special horse feed used for feeding a spirit horse. Nathanos Blightcaller in Eastern Plaguelands may be able to provide such a feed.", pickup = "Danitha Morr, Tirisfal Glades (22.1, 44.7)", turnin = "Ancient Equine Spirit, inside Dire Maul: West" },
+  [97186] = { level = 60, requires = 60, objective = "Retrieve 20 Enriched Manna Biscuits for Nathanos Blightcaller in Eastern Plaguelands. The Argent Dawn is known as the sole purveyor of the biscuits. You'll also need to provide Blightcaller with 50 gold for his time.", pickup = "Nathanos Blightcaller, Eastern Plaguelands (22.2, 63.5)", turnin = "Nathanos Blightcaller, Eastern Plaguelands (22.2, 63.5)" },
+  [97183] = { level = 60, requires = 60, objective = "Return with the Blessed Arcanite Barding to Danitha Morr at Bandarion Keep in Tirisfal Glades.", pickup = "Ancient Equine Spirit, inside Dire Maul: West", turnin = "Danitha Morr, Tirisfal Glades (22.1, 44.7)" },
+  [97184] = { level = 60, requires = 60, objective = "Bring an Azerothian Diamond and a Pristine Black Diamond to Danitha Morr at Bandarion Keep in Tirisfal Glades.", pickup = "Danitha Morr, Tirisfal Glades (22.1, 44.7)", turnin = "Danitha Morr, Tirisfal Glades (22.1, 44.7)" },
   [1100] = { level = 34, requires = 29, objective = "Read Henrig Lonebrow's Journal.", pickup = "Henrig Lonebrow's Journal, Thousand Needles (31.3, 28.1)", turnin = "Falfindel Waywarder, Feralas (89.6, 46.6)" },
   [6522] = { level = 36, requires = 28, objective = "Take the Small Scroll to Varimathras in the Undercity.", pickup = "Small Scroll, dropped by Charlga Razorflank", turnin = "Varimathras, Undercity (56.2, 92.2)" },
   [1149] = { level = 26, requires = 25, objective = "If you have faith, leap from the planks overlooking Thousand Needles.", pickup = "Dorn Plainstalker, Thousand Needles (54.0, 41.5)", turnin = "Dorn Plainstalker, Thousand Needles (54.0, 41.5)" },

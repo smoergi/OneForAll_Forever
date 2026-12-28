@@ -221,7 +221,7 @@ FLT.DUNGEON_KEYS = {
     {
       item = 275989,
       name = "Tome of Dalaran",
-      required = false, new = "6.22.0",
+      required = false,
       summons = "Lyn the Ignored", prepLevel = 28,
       summary = "Summons the secret boss Lyn the Ignored in the sewers of the City of Dalaran. It starts with a book in Shadowfang Keep; one Tome in the group is enough.",
       steps = {
@@ -237,7 +237,7 @@ FLT.DUNGEON_KEYS = {
     {
       item = 11186,
       name = "Power Crystals",
-      required = false, new = "6.22.0", all = true, noAttune = true, runLabel = true,
+      required = false, all = true, noAttune = true, runLabel = true,
       summons = "Cinder, Snowtalon, Vitrix, Bolt", prepLevel = 55, zone = "Un'Goro Crater",
       place = "Crystals all over Un'Goro Crater",
       summary = "Four consoles inside take 15 Power Crystals of one colour each and summon a boss. After all four the last boss, Nanaya, can be called. One player must carry all 15 of a colour; the group can share the colours. The crystals lie all over Un'Goro Crater, some also inside the dungeon.",

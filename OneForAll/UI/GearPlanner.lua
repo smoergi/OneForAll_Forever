@@ -225,9 +225,9 @@ end
 function FLT.CanDualWield() local _, cls = UnitClass("player"); return DUAL_WIELD[cls] or false end
 
 -- Item index ----------------------------------------------------------------------
-local index, byId -- list and id -> entry
+local index -- the list (PW.byId: id -> entry)
 local SKIP_LOC = { INVTYPE_BAG = true, INVTYPE_AMMO = true, INVTYPE_QUIVER = true, INVTYPE_BODY = true, INVTYPE_TABARD = true }
-local function add(id, name, q, src, lvl, d)
+local function addTo(index, byId, id, name, q, src, lvl, d) -- (the tables being built, see buildIndex)
   if type(id) ~= "number" or byId[id] then return end
   local _, _, _, loc, icon, cid, sub = GetItemInfoInstant(id)
   if not loc or loc == "" or SKIP_LOC[loc] or not LOC_SLOTS[loc] then return end
@@ -451,9 +451,18 @@ do
   ev:RegisterEvent("PLAYER_LOGIN")
   ev:SetScript("OnEvent", function(self) self:UnregisterAllEvents(); fixPrereqChains() end)
 end
+-- 6.2.14 (user 22.11., video of a warrior in Orgrimmar after a Cheap Upgrade Scan: the game froze every 1.5 s while the
+-- planner was open): the item IDs the planner waits for. The Armory redraws only when one of these arrives - in a full city
+-- the game loads item data all the time (other players' gear, chat links) and each redraw went through thousands of items.
+local PW = { ids = {}, all = true } -- one table: refreshList is at Lua 5.1's limit of 60 upvalues
+-- 6.23.0-beta7 (Discord Sjeffbull 28.12.2026: "The game lags so much when you open gear planner"): about 7500 items - inside a list pass it
+-- is built in steps (PW.step), so the new tables only become the index when they are complete. Another caller meanwhile (GearMarks)
+-- builds its own at once; that one is kept then, its entries may already be in use.
 local function buildIndex()
-  index, byId = {}, {}
-  if not GetItemInfoInstant then return end
+  local old = index
+  local newIndex, byId = {}, {}
+  if not GetItemInfoInstant then index, PW.byId = newIndex, byId; return end
+  local function add(...) PW.step(); return addTo(newIndex, byId, ...) end
   local closedQuests = {} -- quests of raids that are not open yet: their rewards stay out of the quest list below too
   for _, d in ipairs(FLT.DUNGEONS or {}) do
    if not FLT.RaidOpen(d.name) then
@@ -529,6 +538,7 @@ local function buildIndex()
     -- when their givers differ (class versions of one quest share the giver)
     local giverOf, dup = {}, {}
     for qs in QR.items:gmatch("%d+,%d+,([%d/]+),") do
+      PW.step()
       for q in qs:gmatch("%d+") do
         local raw = QR.quests[tonumber(q)]
         if raw then
@@ -589,8 +599,9 @@ local function buildIndex()
       if sk then e.skProf, e.skRank = sk[1], sk[2] end
     end
   end
+  if index == old then index, PW.byId = newIndex, byId end
 end
-FLT.GearIndex = function(rebuild) if rebuild or not index then buildIndex() end return index, byId end
+FLT.GearIndex = function(rebuild) if rebuild or not index then buildIndex() end return index, PW.byId end
 -- "Cheap Upgrades" (6.2.13-beta17): the Bind on Equip gear of Data/BoeItems.lua as list entries (built once, when first shown)
 local function money(c) if FLT.QoL and FLT.QoL.Money then return FLT.QoL.Money(math.floor((c or 0) + 0.5)) end return tostring(c) end
 local cheapIdx, cheapGen
@@ -634,10 +645,6 @@ local function skillOK(e)
 end
 
 -- required level / item level: from the game when it has the item, else the source level
--- 6.2.14 (user 22.11., video of a warrior in Orgrimmar after a Cheap Upgrade Scan: the game froze every 1.5 s while the
--- planner was open): the item IDs the planner waits for. The Armory redraws only when one of these arrives - in a full city
--- the game loads item data all the time (other players' gear, chat links) and each redraw went through thousands of items.
-local PW = { ids = {}, all = true } -- one table: refreshList is at Lua 5.1's limit of 60 upvalues
 local function want(id) if id then PW.ids[id] = true end end
 PW.want = want
 function FLT.GearPlannerWants(id) return PW.all or id == nil or (PW.ids[id] and not (PW.loading and PW.loading[id])) or false end
@@ -707,10 +714,12 @@ function PW.load(cand, unsure, failed)
   return PW.left
 end
 -- 6.2.14 (user 22.11., second video: still a freeze every second in Gadgetzan): a pass over thousands of items (Cheap Upgrades
--- after a scan, All slots) runs in steps of about 5 ms per frame instead of freezing the game. PW.step() in the item loops
+-- after a scan, All slots) runs in steps of a few ms per frame instead of freezing the game. PW.step() in the item loops
 -- yields when the frame's time is used up; a request while a pass runs starts one more pass when it is done. Without
 -- debugprofilestop (tests) everything runs at once.
-local PASS_MS = 5
+-- 6.23.0-beta7: 3 ms, and the clock is read after every item that is costly to value (PW.step(true): stats and tooltip of an item) -
+-- before only every 64 items, so one frame could take many times the 5 ms.
+local PASS_MS = 3
 -- 6.7.0-beta18 (user 01.12. 12:14, the OFA tab stayed on "Loading..." at 50 gold): a request while a pass runs is queued (each body
 -- once, in order) - before, the RUNNING body ran again and a different one (the auction house's list) was dropped, its answer never came
 function PW.run(body)
@@ -720,8 +729,9 @@ function PW.run(body)
     q[#q + 1] = body; return
   end
   local co = coroutine.create(body)
-  PW.co, PW.cancel = co, nil
+  PW.co, PW.cancel, PW.body = co, nil, body
   local function resume()
+    if PW.co ~= co then return end -- (dropped by PW.drop)
     if PW.cancel then PW.co, PW.queue, PW.cancel = nil, nil, nil; return end -- (f.Idle: nobody waits for it any more)
     PW.t0, PW.n = debugprofilestop and debugprofilestop(), 0
     local ok, err = coroutine.resume(co)
@@ -741,9 +751,17 @@ function PW.run(body)
   end
   resume()
 end
-function PW.step()
+-- 6.23.0-beta7: a paused pass of this body is dropped (a click while the old list is still worked out, the planner closed); what it judged
+-- so far is kept. Not while the index is being built - that would start from nothing again.
+function PW.drop(body)
+  if not (index and PW.co and PW.body == body and coroutine.status(PW.co) == "suspended") then return end
+  PW.co = nil
+  local q = PW.queue
+  if q and q[1] then PW.run(table.remove(q, 1)) end
+end
+function PW.step(costly)
   PW.n = (PW.n or 0) + 1
-  if PW.n % 64 == 0 and PW.t0 and PW.co and coroutine.running() == PW.co and debugprofilestop() - PW.t0 > PASS_MS then
+  if (costly or PW.n % 16 == 0) and PW.t0 and PW.co and coroutine.running() == PW.co and debugprofilestop() - PW.t0 > PASS_MS then
     coroutine.yield()
   end
 end
@@ -2286,6 +2304,7 @@ function UI.CreateGearPlanner(parent)
   -- o = { tab = "suggest" | "cheap" | "wish", search = text, selected = slot, allSlots = bool, wishAll = bool, minLevel, maxLevel
   -- (default: the level boxes), later = function to call when worn items still load }; fills out, returns "loading", n while the client
   -- loads many items first. Runs inside PW.run (PW.step yields).
+  function PW.slotOf(e) return e.hand or (LOC_SLOTS[e.loc] or {})[1] end
   local function collect(o, out)
     readProfessions()
     local idx, ids = FLT.GearIndex()
@@ -2379,8 +2398,9 @@ function UI.CreateGearPlanner(parent)
         tostring(ours), AS and AS.gen or 0, #pool, tostring(Who.key) }, ":")
       local full = PW.full or PW.sig ~= sig or not PW.cand
       PW.full = false
+      PW.sig = nil -- (set when the lists are complete: a dropped pass must not leave half of them for the next one)
       if full then
-        PW.sig = sig; PW.cand = PW.cand and wipe(PW.cand) or {}; PW.unsure = PW.unsure and wipe(PW.unsure) or {}
+        PW.cand = PW.cand and wipe(PW.cand) or {}; PW.unsure = PW.unsure and wipe(PW.unsure) or {}
         for _, e in ipairs(pool) do
           PW.step()
           local base = (oall or fits(e)) and offhandOK(e) and usable(e, cls, 60) and armorOK(e) and weaponOK(e)
@@ -2413,6 +2433,7 @@ function UI.CreateGearPlanner(parent)
         end
         for k = #u, n + 1, -1 do u[k] = nil end
       end
+      PW.sig = sig
       local left = PW.load(PW.cand, PW.unsure, failed)
       if left then return "loading", left end -- many items without data: one pass when they are there (PW.loadDone)
       for _, e in ipairs(PW.cand) do
@@ -2448,15 +2469,21 @@ function UI.CreateGearPlanner(parent)
       if GV then
         if judgedGen ~= GV.gen then wipe(judged); judgedGen = GV.gen end
         local n, later = 0, false
+        local hand = not oall and (osel == 16 or osel == 17) and osel or nil -- the list of one hand: one-hand weapons are valued for that hand
         for _, e in ipairs(out) do
-          PW.step()
+          PW.step(true)
           local jk = e.link or e.id -- a bonus variant has its own Value
+          local oneHand = e.loc == "INVTYPE_WEAPON"
+          if hand and oneHand then jk = jk .. "@" .. hand end
           local j = judged[jk]
           if j == nil then
-            local kind = GV.Change(e.id, e.link)
-            if kind == "up" or kind == "new" then local _, d = GV.Upgrade(e.id, e.link); j = d or 0
+            local kind = GV.Change(e.id, e.link, hand)
+            if kind == "up" or kind == "new" then 
+              local _, d, _, _, rep, _, _, _, ph = GV.Upgrade(e.id, e.link, hand); j = d or 0
+              -- (a two-hander worn: ph = the hand of the partner in the pair, so the item is in the other one)
+              if oneHand and not hand then judged[jk .. "@"] = rep or ph and 33 - ph or false end
             elseif kind then j = false -- judged: no upgrade
-            elseif GV.Upgrade(e.id, e.link) then later = true -- the item has a Value, the WORN gear's data is not there yet
+            elseif GV.Upgrade(e.id, e.link, hand) then later = true -- the item has a Value, the WORN gear's data is not there yet
             elseif GetItemInfo(e.id) then j = false -- no Value for us (kept only once the CLIENT has the item's data)
             else PW.want(e.id) end
             -- (6.2.11-beta22, Discord Mith / Canadian Crippler 17.11.: "e.name" is our own data's name and always there, so
@@ -2465,12 +2492,31 @@ function UI.CreateGearPlanner(parent)
             -- and kept until gear or spec changed - Timbermaw tunic missing, only Hand of Justice for a trinket)
             if j ~= nil then judged[jk] = j end
           end
+          e.hand = oneHand and (hand or judged[jk .. "@"]) or nil -- all slots: the hand where it gains most, it is listed there
           if j then e.delta = j; n = n + 1; out[n] = e
           -- librams, idols and totems (6.4.1, Discord zerotokraken: "no Librams for any level range"): their effects are no
           -- plain stats, so they have no Value - listed anyway (after the upgrades, by level)
           elseif e.cid == 4 and e.sub and e.sub >= 7 and e.sub <= 9 and (j == false or GetItemInfo(e.id)) then e.delta = nil; n = n + 1; out[n] = e end
         end
         for k = #out, n + 1, -1 do out[k] = nil end
+        -- all slots: a one-hand weapon that improves the other hand too is listed under both (the 3 best of each hand)
+        if oall and not o.keepAll then
+          for i = 1, #out do
+            local e = out[i]
+            local other = e.hand and 33 - e.hand
+            if other then
+              local jk = (e.link or e.id) .. "@" .. other
+              local j = judged[jk]
+              if j == nil then
+                local kind = GV.Change(e.id, e.link, other)
+                j = (kind == "up" or kind == "new") and (select(2, GV.Upgrade(e.id, e.link, other)) or 0) or false
+                if kind then judged[jk] = j end
+                PW.step(true)
+              end
+              if j then out[#out + 1] = setmetatable({ hand = other, delta = j }, { __index = e }) end
+            end
+          end
+        end
         o.laterTries = later and (o.laterTries or 0) + 1 or 0 -- at most 5 more passes (lean)
         if later and o.laterTries <= 5 and o.later and not nextPass and C_Timer and C_Timer.After then
           nextPass = true
@@ -2489,12 +2535,12 @@ function UI.CreateGearPlanner(parent)
         -- grouped by the item's first slot (rings / trinkets / one-handers once), the 3 best per slot, slots in order
         local perSlot, n = {}, 0
         for _, e in ipairs(out) do
-          local sl = (LOC_SLOTS[e.loc] or {})[1]
+          local sl = PW.slotOf(e)
           if sl and (perSlot[sl] or 0) < 3 then perSlot[sl] = (perSlot[sl] or 0) + 1; n = n + 1; out[n] = e end
         end
         for k = #out, n + 1, -1 do out[k] = nil end
         table.sort(out, function(a, b)
-          local sa, sb = SLOT_INDEX[(LOC_SLOTS[a.loc] or {})[1]] or 99, SLOT_INDEX[(LOC_SLOTS[b.loc] or {})[1]] or 99
+          local sa, sb = SLOT_INDEX[PW.slotOf(a)] or 99, SLOT_INDEX[PW.slotOf(b)] or 99
           if sa ~= sb then return sa < sb end
           return (a.delta or -1) > (b.delta or -1)
         end)
@@ -2504,7 +2550,7 @@ function UI.CreateGearPlanner(parent)
   end
   local mainView = { later = function() if right:IsVisible() then PW.data() end end }
   local function refreshBody()
-    if not f:IsShown() then return end
+    if not f:IsVisible() then return end
     srcBtn:SetShown(not (enchMode and search == ""))
     -- the "All slots" button is only on Suggested; the title starts after it there
     -- ... and while searching, on every tab: there it switches the search between the selected slot and all slots (6.11.0)
@@ -2515,6 +2561,7 @@ function UI.CreateGearPlanner(parent)
     if not bis then showBis(false) end
     -- the enchant list waits for any item (no list of its own); the item lists fill "wanted" anew on every pass
     wipe(PW.ids); PW.all = enchMode and search == "" and not bis
+    if not PW.all and not rows[1] and not empty:IsShown() then empty:SetText(L["Loading..."]); empty:Show() end -- (the first list takes a moment)
     if PW.all then refreshEnchants(); return end
     for _, r in ipairs(erows) do r:Hide() end
     paintRange()
@@ -2548,6 +2595,8 @@ function UI.CreateGearPlanner(parent)
         return
       end
     end
+    -- new rows are made in steps, before anything is painted (the painting itself stays in one frame: nothing flickers)
+    for i = #rows + 1, #list do row(i):Hide(); PW.step(true) end
     local short = shortNames()
     titleHover.head = (search == "" and tab ~= "wish") and string.format(L[tab == "cheap" and N"Cheap Upgrades: %s" or N"Suggested: %s"], allSlots and L["all slots"] or slotName) or title:GetText()
     titleHover.sources = short
@@ -2557,7 +2606,7 @@ function UI.CreateGearPlanner(parent)
     local y, nh, lastSlot = -2, 0, nil
     local ne = 0 -- the BiS List's enchant rows: one under each slot's items
     for i, e in ipairs(list) do
-      local slot = bis and e.bisSlot or (allSlots or tab == "wish" and prefs.wishAll) and (LOC_SLOTS[e.loc] or {})[1]
+      local slot = bis and e.bisSlot or allSlots and PW.slotOf(e) or tab == "wish" and prefs.wishAll and (LOC_SLOTS[e.loc] or {})[1]
       if slot and slot ~= lastSlot then
         if bis and lastSlot then y, ne = PW.bisEnchRow(bisView.class, bisSpec, lastSlot, ne, y) end
         lastSlot = slot; nh = nh + 1
@@ -2605,7 +2654,13 @@ function UI.CreateGearPlanner(parent)
       r.pro:SetShown(crafted and true or false)
       if crafted then FLT.SetTex(r.pro.tex, FLT.PROFESSION_ICONS and FLT.PROFESSION_ICONS[e.prof] or "Interface\\Icons\\INV_Misc_QuestionMark") end
       local kind, pct, wornThere
-      if FLT.GearValue and not e.noValue then kind, pct, _, _, _, _, _, _, wornThere = FLT.GearValue.Change(e.id, e.link) end
+      if FLT.GearValue and not e.noValue then
+        local hand -- the hand this row stands for (nil: where the weapon gains most)
+        if bis then hand = (slot == 16 or slot == 17) and slot or nil 
+        elseif tab ~= "wish" and search == "" then hand = e.hand
+        elseif (selected == 16 or selected == 17) and not (search ~= "" and mainView.wide or search == "" and prefs.wishAll) then hand = selected end
+        kind, pct, _, _, _, _, _, _, wornThere = FLT.GearValue.Change(e.id, e.link, hand)
+      end
       -- 6.2.13-beta9: something worn there without Value (a caster's plain armor) - "+x %" of the gear, not "new"
       if kind == "new" and wornThere and pct then kind = "up" end
       if kind == "up" then r.val:SetText("|cff40ff40+" .. FLT.GearValue.Pct(pct) .. "%|r")
@@ -2635,7 +2690,25 @@ function UI.CreateGearPlanner(parent)
 
   -- only while the planner is on screen (beta20, user 01.12. 13:18: "nur solange das fenster offen ist ... das ist WICHTIG"): the hidden
   -- planner the auction house's OFA tab uses (a filter click, item data arriving) never draws its own list; OnShow draws everything
-  refreshList = function() if not f:IsVisible() then return end PW.full = true; PW.run(refreshBody) end -- a click / filter change: everything again
+  -- a click / filter change: everything again. Several requests in one frame (opening the window: OnShow and Refresh) are one pass, in
+  -- the next frame (6.23.0-beta7; without debugprofilestop - tests - at once, like PW.run).
+  -- keep: not a click (bags, other gear) - a pass that still runs is finished first, so many events cannot hold the list up
+  local due, dropOld
+  local function fullPass()
+    local drop = dropOld
+    due, dropOld = nil, nil
+    if not f:IsVisible() then return end
+    if drop then PW.drop(refreshBody) end
+    PW.full = true; f.fullAt = GetTime and GetTime() or nil -- (UI/Armory.lua: what happened before this is in the list)
+    PW.run(refreshBody)
+  end
+  refreshList = function(keep)
+    if not f:IsVisible() then return end
+    if not keep then dropOld = true end
+    if due then return end
+    if not (debugprofilestop and C_Timer and C_Timer.After) then fullPass(); return end
+    due = true; C_Timer.After(0, function() FLT.SafeCall("GearPlanner", fullPass) end)
+  end
   PW.data = function() if not f:IsVisible() then return end PW.run(refreshBody) end -- item data arrived: only the items that passed the filters
 
   -- Refresh: list redraws (item data arriving, bags); the model only when the gear changed
@@ -2680,12 +2753,15 @@ function UI.CreateGearPlanner(parent)
       end)
     end)
   end
+  f:HookScript("OnHide", function() PW.drop(refreshBody) end)
+  f.PaintSlots = function() refreshSlots() end
+  local shownAt
   function f:Refresh(gearChanged, itemsOnly)
-    refreshSlots()
+    if gearChanged or not shownAt or shownAt ~= GetTime() then refreshSlots() end -- (OnShow of this frame just did it)
     if gearChanged then loadModel() end
-    if itemsOnly and not gearChanged then PW.data() else refreshList() end
+    if itemsOnly and not gearChanged then PW.data() else refreshList(true) end
   end
-  f:SetScript("OnShow", function() loadModel(); refreshSlots(); paintStrip(); refreshList() end)
+  f:SetScript("OnShow", function() shownAt = GetTime and GetTime() or nil; loadModel(); refreshSlots(); paintStrip(); refreshList() end)
   return f
 end
 

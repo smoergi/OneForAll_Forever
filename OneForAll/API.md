@@ -140,7 +140,8 @@ you need nothing else. Without LibDataBroker:
 | `PANEL_CLOSED` | tab | that tab is no longer visible |
 | `BOOK_ALERT_SHOWN` | name, zone, x, y | the "Library Book nearby" popup was shown |
 
-- `tab` is one of `api.GetTabs()` ("armory", "dungeons", "professions", "qol", "talents", "books", "pets", "plugins", "settings").
+- `tab` is one of `api.GetTabs()` ("armory", "dungeons", "professions", "qol", "talents", "books", "pets", "plugins", "settings",
+  "community").
 - Events carry plain values, never frames. There is no way to unregister; register once when your addon loads.
 
 ## Actions
@@ -186,6 +187,31 @@ A recipe:
     }
 
 - Names are English (the data's own names). `GetRecipes` builds a few hundred small tables: call it once and keep the result.
+
+Where to get a reagent (since OneForAll 6.23.0):
+
+    api.GetReagentSources(765)            -- vendors, mobs, herbs / veins of a profession reagent; nil when OneForAll has nothing for it
+
+    {
+      itemID = 765,
+      vendors = { { npcID = 1313, name = "Maria Lumere", mapID = 1453, x = 46.6, y = 78.5, side = "Alliance", instance = nil }, ... },
+      drops = { { npcID = 94, name = "Defias Cutpurse", mapID = 1429, x = 41.2, y = 80.1, instance = nil }, ... },
+      dropCount = 0,            -- how many different mobs drop it; can be far more than drops lists
+      object = "Silverleaf",    -- the herb, vein or fishing school it comes from (nil = none)
+      spots = { { mapID = 1411, x = 51.8, y = 44.4, instance = nil }, ... },   -- where the object is found, most spots first, up to 3
+    }
+
+- `vendors`, `drops` and `spots` are always tables, empty when there is nothing. The numbers above only show the format.
+- `mapID` is the game's uiMapID, `x` / `y` are 0 - 100. With `instance` (its English name) the source is inside that dungeon or raid and
+  the spot is the entrance.
+- `side` is "Alliance" or "Horde"; nil = sells to both.
+- `drops` holds up to 2 mobs per zone (lowest level first), not every mob. There are no drop chances. For herbs, ore and gems from veins
+  the mobs that drop them too are left out. When several objects hold an item, `object` and `spots` name one: the most
+  common, for veins the easiest to mine.
+- Skinning, fishing in open water, disenchanting and smelting are never reported, also not when a table comes back: Rugged Leather gives
+  only its vendor. So an answer is "places we know", never "the only ways". Most leather, bars, fish and enchanting materials return nil.
+  What a player can craft is in `GetRecipes`.
+- The data comes from QuestieDB (GPL-3): ask for it at run time, please do not copy it into your addon's files.
 
 ## Other
 

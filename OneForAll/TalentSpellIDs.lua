@@ -171,6 +171,7 @@ FLT.TALENT_SPELL_IDS = {
     [19616] = "Unleashed Fury",
   },
   [4] = { -- Rogue
+    [1316709] = "Death Mark", -- 6.23.0-beta5 (client data)
     [13750] = "Adrenaline Rush",
     [18427] = "Aggression",
     [13877] = "Blade Flurry",
@@ -450,6 +451,7 @@ FLT.TALENT_SPELL_IDS = {
     [1316697] = "Wrack",
   },
   [11] = { -- Druid
+    [1328617] = "Lacerate", -- 6.23.0-beta5 (client data)
     [417141] = "Berserk",
     [16958] = "Blood Frenzy",
     [16940] = "Brutal Impact",

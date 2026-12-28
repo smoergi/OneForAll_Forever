@@ -9,6 +9,7 @@ local frame
 local panels = {}      -- key -> panel frame
 local tabButtons = {}  -- key -> tab button
 local activeTab = nil
+local NO_TAB = { settings = true, community = true } -- pages with a button in the title bar instead of a tab (headerButtons)
 local defaultTab -- defined below (last used tab, else the first shown tab)
 
 -- Panels are built the first time their tab is opened (saves memory for tabs
@@ -65,7 +66,7 @@ local function setPanelTab(tab)
   activeTab = tab or defaultTab()
   ensurePanel(activeTab)
   -- remember the tab per character: the window opens on it next time
-  if activeTab ~= "settings" and type(OneForAllCharDB) == "table" then OneForAllCharDB.lastTab = activeTab end
+  if not NO_TAB[activeTab] and type(OneForAllCharDB) == "table" then OneForAllCharDB.lastTab = activeTab end
   for key, panel in pairs(panels) do
     if key == activeTab then
       panel:Show()
@@ -78,6 +79,7 @@ local function setPanelTab(tab)
     elseif key == activeTab then b:LockHighlight() else b:UnlockHighlight() end
   end
   if UI.settingsButton then UI.settingsButton:SetActive(activeTab == "settings") end -- (title bar, 6.10.0-beta5)
+  if UI.communityButton then UI.communityButton:SetActive(activeTab == "community") end
   tellTab()
 end
 
@@ -259,7 +261,7 @@ local function playerClass()
 end
 
 function UI.IsTabVisible(key)
-  if key == "settings" then return true end
+  if NO_TAB[key] then return true end
   local saved = type(OneForAllCharDB) == "table" and OneForAllCharDB.tabs and OneForAllCharDB.tabs[key]
   if saved ~= nil then return saved and true or false end
   for _, spec in ipairs(UI.panels) do
@@ -273,7 +275,7 @@ function UI.IsTabVisible(key)
 end
 
 function UI.SetTabVisible(key, visible)
-  if key == "settings" or type(OneForAllCharDB) ~= "table" then return end
+  if NO_TAB[key] or type(OneForAllCharDB) ~= "table" then return end
   OneForAllCharDB.tabs = OneForAllCharDB.tabs or {}
   OneForAllCharDB.tabs[key] = visible and true or false
   UI.LayoutTabs()
@@ -290,7 +292,6 @@ end
 -- right edge of the tab bar is the "3rd party plugins" tab (UI/Plugins.lua): symbol only, fixed there, can be hidden under
 -- Settings > Shown tabs like the others. The other tabs can be moved.
 local FIXED_TABS = { plugins = true }
-local NO_TAB = { settings = true }
 function UI.SortableTabs()
   local saved = type(OneForAllCharDB) == "table" and OneForAllCharDB.tabOrder
   local pos = {}
@@ -341,7 +342,7 @@ end
 -- Start tab: the last used tab of this character, else the first shown tab.
 function defaultTab()
   local last = type(OneForAllCharDB) == "table" and OneForAllCharDB.lastTab
-  if type(last) == "string" and last ~= "settings" and UI.IsTabVisible(last) then
+  if type(last) == "string" and not NO_TAB[last] and UI.IsTabVisible(last) then
     for _, spec in ipairs(UI.panels) do if spec.key == last then return last end end
   end
   for _, spec in ipairs(UI.SortableTabs()) do
@@ -511,6 +512,15 @@ end
 -- they stand on (1 px under them; the active tab reaches over it).
 function UI.TabButton(parent, text, w, h) return makeTab(parent, text, w, h, nil, nil, true) end
 
+-- a title bar button that opens a page; a second click goes back to the tab you came from
+local function pageButton(key)
+  return function()
+    GameTooltip:Hide()
+    if PlaySound and type(SOUNDKIT) == "table" and SOUNDKIT.IG_CHARACTER_INFO_TAB then pcall(PlaySound, SOUNDKIT.IG_CHARACTER_INFO_TAB) end
+    setPanelTab(activeTab ~= key and key or defaultTab())
+  end
+end
+
 -- The window's rounded line (see OrnateFrame) drawn over the template's border; the template's own border is hidden.
 local function decorateWindow()
   -- the template's backgrounds have square corners that stick out of the
@@ -640,7 +650,7 @@ local function decorateWindow()
   end)
   bugBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-  -- Discord left of the bug button (5.7.3, user 24.10.): opens the links to copy. beta25 (user 07.12.2026: "das icon aendern in ein
+  -- Discord left of the bug button (5.7.3, user 24.10.): the page "Community and support" (UI/Community.lua). beta25 (user 07.12.2026: "das icon aendern in ein
   -- Herz, als tooltip 'Support the project and join the community' ... kofi link und discord link sollen da drin sein"): a heart
   local dcBtn = UI.GoldButton(frame, "", 30, 26, UI.ASSET_ROOT .. "icon_heart", 11)
   dcBtn:SetPoint("RIGHT", bugBtn, "LEFT", -6, 0)
@@ -650,7 +660,8 @@ local function decorateWindow()
     dcBtn.icon:SetVertexColor(FLT.SkinC(1, 0.80, 0.30))
   end
   dcBtn:SetScript("OnMouseDown", nil); dcBtn:SetScript("OnMouseUp", nil)
-  dcBtn:SetScript("OnClick", function() GameTooltip:Hide(); UI.ShowDiscord() end)
+  local dcNew = UI.NewMark(dcBtn); dcNew:EnableMouse(false); dcNew:SetPoint("CENTER", dcBtn, "TOPLEFT", 3, -4) -- 6.23.0: the new page
+  dcBtn:SetScript("OnClick", pageButton("community")); UI.communityButton = dcBtn
   dcBtn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:SetText(L["Community and support"])
@@ -669,10 +680,7 @@ local function decorateWindow()
     setBtn.icon:SetVertexColor(FLT.SkinC(1, 0.80, 0.30))
   end
   setBtn:SetScript("OnMouseDown", nil); setBtn:SetScript("OnMouseUp", nil)
-  setBtn:SetScript("OnClick", function()
-    if PlaySound and type(SOUNDKIT) == "table" and SOUNDKIT.IG_CHARACTER_INFO_TAB then pcall(PlaySound, SOUNDKIT.IG_CHARACTER_INFO_TAB) end
-    if activeTab == "settings" then setPanelTab(defaultTab()) else setPanelTab("settings") end
-  end)
+  setBtn:SetScript("OnClick", pageButton("settings"))
   setBtn:SetScript("OnEnter", function(self) GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:SetText(L["Settings"]); GameTooltip:Show() end)
   setBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
   UI.settingsButton = setBtn

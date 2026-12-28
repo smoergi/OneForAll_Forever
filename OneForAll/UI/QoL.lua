@@ -16,6 +16,7 @@ local openDropDown -- below
 -- Kept for all versions of a minor line (5.7.0 ... 5.7.x); emptied when the next minor line
 -- (5.8.0) starts (TODO.md "Neu-Markierungen").
 local NEW_TAGS = { -- option key = version; since 6.3.0 (user 27.11.2026) a mark lives for one version (and its hotfixes) only
+  tipSet = "6.23.0", setGuard = "6.23.0",
 }
 -- placed left of the checkbox (or of the label when there is none), user 16.10.
 local function newTag(parent, anchor, key, dx)
@@ -158,7 +159,7 @@ local function showNeverList(owner, onChange, src)
         if not name then missing = true end
         r.id = id
         r.icon:SetTexture(icon)
-        r.text:SetText((name or (L["Item"] .. " " .. id)) .. (src.label and ("  |cffb8b0a0" .. src.label(id) .. "|r") or ""))
+        r.text:SetText((name or (L["Item"] .. " " .. id)))
         local c = quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
         if c then r.text:SetTextColor(c.r, c.g, c.b) else r.text:SetTextColor(0.92, 0.90, 0.84) end
         -- an editable amount (6.5.0-beta5, user 29.11.: "wo trage ich nun dort meine menge ein?" - the Restock list)
@@ -181,7 +182,6 @@ local function showNeverList(owner, onChange, src)
         elseif r.num then r.num.id = nil; r.num:Hide(); r.text:SetWidth(222)
         else r.text:SetWidth(222) end
         r.x:SetScript("OnClick", function()
-          if src.hideOnRemove then m:Hide(); src.remove(id); return end -- (asks first: the dialog must not sit under this list)
           src.remove(id); m.fill(); if onChange then onChange() end
         end)
         r:Show()
@@ -616,6 +616,7 @@ local function createQoLPanel(parent)
   check(g, N"Clean up the wishlist", N"Takes an item off your wishlist as soon as you have it.", N"With a chat line. What you already had when you logged in or starred it stays on the list.", "wishClean")
   g = group(c, N"Merchants")
   check(g, N"Auto repair", N"Repairs all gear at merchants that can repair.", nil, "autoRepair")
+  check(g, N"Protect gear set items", N"Asks before you sell, disenchant or destroy an item of a gear set.", N"At a merchant, a right-click on such an item or dropping it on the merchant asks first; so does a click on it with Disenchant. An item sold another way is offered to be bought back. When you destroy one, a note at the game's question names the gear set. \"Sell junk\" leaves these items alone.", "setGuard") -- 6.23.0-beta3 (user 27.12.2026)
   -- 6.5.0 (Discord .sacco 13 votes, joncold 7 votes): buys what is missing of this character's list
   local gMerchants = g
   g = group(tool("restock", N"Restock at merchants", "Interface\\Icons\\INV_Misc_Coin_01", N"Buys what is missing of your restock list at merchants.", "restock"), N"Restock at merchants")
@@ -694,21 +695,6 @@ local function createQoLPanel(parent)
     { get = Q.GetIgnoreItems, remove = Q.RemoveIgnore, clear = Q.ClearIgnore, title = N"Never opens for",
       empty = N"Nothing on the list. Pick up an item in your bags and drop it on \"Add item\".",
       removeTip = N"This loot opens the bags full helper again.", confirm = N"Remove all items from the\n\"never opens for\" list?" })
-  do -- 6.5.0 (Discord dopeone, 12 votes): leftover quest items in the bags
-    local r = row(g, N"Leftover quest items", N"Quest items in your bags whose quests are all done.", N"Items that mobs drop for a quest (quest data of QuestieDB): when every such quest is done and none is in your quest log, they are listed here, and their tooltip says so. The X deletes all of that item from your bags (asked first). Items that start a quest are never listed.", 24)
-    local QI = { title = N"Leftover quest items", empty = N"No leftover quest items in your bags.",
-      removeTip = N"Deletes all of this item from your bags.", confirm = N"Delete all leftover quest items from your bags?", hideOnRemove = true,
-      get = function() local out = {}; for id in pairs(Q.LeftoverQuestItems()) do out[#out + 1] = id end; table.sort(out); return out end,
-      label = function(id) local e = Q.LeftoverQuestItems()[id]; return e and ("x" .. e.count) or "" end }
-    QI.remove = function(id)
-      local e = Q.LeftoverQuestItems()[id]
-      if e then UI.Confirm(string.format(L["Delete %s from your bags?"], e.link or ("item " .. id)), function() Q.DeleteLeftover(id) end, L["Delete"]) end
-    end
-    QI.clear = function() for id in pairs(Q.LeftoverQuestItems()) do Q.DeleteLeftover(id) end end
-    local scan = button(r, N"Scan bags", 100, N"Lists the leftover quest items in your bags.", nil)
-    scan:SetScript("OnClick", function(self) showNeverList(self, nil, QI) end)
-    newTag(r, r.label, "questLeftovers")
-  end
   g = group(tool("lootfeed", N"Loot feed", "Interface\\Icons\\INV_Misc_Coin_02", N"Looted items and money float up next to your character.", "lootFeed"), N"Loot feed")
   check(g, N"Show loot feed", N"Looted items and money float up next to your character.", N"Like scrolling combat text.", "lootFeed")
   choice(g, N"Minimum quality", N"Items below this quality are not shown.", nil, "lootFeedQuality", Q.QUALITY_OPTIONS, nil, 24)
@@ -831,14 +817,23 @@ local function createQoLPanel(parent)
     refreshers[#refreshers + 1] = show
   end
 
+  -- 6.5.0 (Discord dopeone, 12 votes); from Tools > Bags full helper to here in 6.23.0-beta12 (user 28.12.2026: "da passt es besser hin")
+  g = group(c, N"Quest items")
+  do
+    local r = row(g, N"Leftover quest items", N"Quest items in your bags whose quests are all done.", N"Quest items (quest data of QuestieDB): when every quest that needs an item is done and none is in your quest log, it lights up in your bags, and its tooltip says so. Quests of the other faction or of other classes do not count. You delete the items yourself. Items that start a quest, quest rewards and items for repeatable quests never light up. Also on the info bar.")
+    local scan = button(r, N"Show in bags", 110, N"Lights up the leftover quest items in your bags. Click again to switch it off.", nil)
+    scan:SetScript("OnClick", function() Q.ShowLeftovers() end)
+  end
+
   -- TOOLTIPS
   c = category("tips", N"Tooltips", "Interface\\Icons\\INV_Misc_Spyglass_03", N"Extra lines in item and unit tooltips.")
   g = group(c, N"Items")
   check(g, N"Boss drops", N"Shows which dungeon boss drops an item.", nil, "bossDrops")
   -- 6.19.0-beta9 (user 20.12.2026: "ilvl im tooltip ... separaten schalter ... standardmaessig aus")
   check(g, N"Item level", N"Shows the item level of gear in its tooltip.", nil, "tipItemLevel")
+  check(g, N"Gear sets", N"Shows which of your gear sets an item belongs to.", nil, "tipSet") -- 6.23.0-beta3 (user 27.12.2026)
   check(g, N"BiS lists", N"Shows for which classes and specs an item is BiS.", N"Every class and spec whose BiS list (chosen below) has the item among its first five: BiS, 2nd BiS ... 5th BiS, your class first. The lists are the ones of Armory > Gear Planner > BiS List.", "bisTip")
-  choice(g, N"BiS list", N"Which BiS list the tooltips show.", N"Only \"Pre Raid\" for now; more lists follow when the BiS lists get them.", "bisTipList", Q.BIS_TIP_LISTS, "bisTip", 24)
+  choice(g, N"BiS list", N"Which BiS list the tooltips show.", N"The lists of Armory > Gear Planner > BiS List: \"Pre Raid\", or \"T1\" with the gear of the first raids.", "bisTipList", Q.BIS_TIP_LISTS, "bisTip", 24)
   -- 6.11.0-beta3 (user 06.12.2026: "show only my class / show only my spec - nur eins der beiden kann aktiv sein. beide aus standard"):
   -- Q.Set switches the other one off, the row here shows it at once
   do

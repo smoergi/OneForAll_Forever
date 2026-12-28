@@ -268,6 +268,11 @@ function FLT:CountPetRanks(name)
   return n
 end
 
+-- a known rank changed: the Hunter Pets tab and the trainer window's Pet training (6.23.0: it was drawn before this scan ran)
+local function ranksChanged()
+  if petUI and petUI.refreshKnown then petUI.refreshKnown() end
+  if FLT.RefreshPetTraining then FLT.RefreshPetTraining() end
+end
 local function scanBeastTraining()
   if not (GetNumCrafts and GetCraftInfo) then return end
   local line = GetCraftDisplaySkillLine and GetCraftDisplaySkillLine()
@@ -295,7 +300,7 @@ local function scanBeastTraining()
     end
   end
   if knownTable() then OneForAllCharDB.petAbilitiesScanned = true end
-  if petUI and petUI.refreshKnown then petUI.refreshKnown() end
+  ranksChanged()
   return changed
 end
 
@@ -348,7 +353,7 @@ end
 local function notePetSpell(sid)
   local e = sid and FLT.PET_TEACH_SPELLS and FLT.PET_TEACH_SPELLS[sid]
   if not e then return false end
-  if addKnownRank(e[1], e[2]) and petUI and petUI.refreshKnown then petUI.refreshKnown() end
+  if addKnownRank(e[1], e[2]) then ranksChanged() end
   return true
 end
 -- every rank the hunter knows, straight from the game (IsPlayerSpell on those IDs) - only ever adds; ignored when the answer
@@ -365,7 +370,7 @@ local function scanKnownSpells()
   if all == 0 or #hits > all * 0.9 then return end
   local changed = false
   for _, e in ipairs(hits) do if addKnownRank(e[1], e[2]) then changed = true end end
-  if changed and petUI and petUI.refreshKnown then petUI.refreshKnown() end
+  if changed then ranksChanged() end
 end
 FLT._petScanKnownSpells = scanKnownSpells -- tests
 local scanPending
@@ -413,7 +418,7 @@ local function noteLearnMessage(msg)
         end
         if not r then return end
         local set = type(t[en]) == "table" and t[en] or {}
-        if not set[r] then set[r] = true; t[en] = set; if petUI and petUI.refreshKnown then petUI.refreshKnown() end end
+        if not set[r] then set[r] = true; t[en] = set; ranksChanged() end
       end
       return
     end
@@ -428,7 +433,7 @@ function FLT:TogglePetRank(name, rank)
   local set = rankSet(t[name]) or {}
   if set[rank] then set[rank] = nil else set[rank] = true end
   t[name] = next(set) and set or nil
-  if petUI and petUI.refreshKnown then petUI.refreshKnown() end
+  ranksChanged()
 end
 
 -- The pet's spellbook is not read for known ranks any more (6.2.11, Discord jontasson 16.11.): a freshly tamed pet lists its abilities

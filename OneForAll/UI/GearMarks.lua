@@ -260,6 +260,7 @@ end
 -- two textures live in a weak table of ours) and they hang on btn._textOverlay, the frame over the item icon. Only calls at run
 -- time, nothing of EllesmereUI is shipped. The same marks as everywhere: the arrow top left, the gear-set shield bottom left.
 local euiMarks = setmetatable({}, { __mode = "k" }) -- [their button] = { host, ofaUp, ofaSet }
+local euiSeen = setmetatable({}, { __mode = "k" }) -- [their button] = the item ID it shows (GM.Glow)
 local function markEUI(btn, data)
   if type(btn) ~= "table" then return end
   local host = btn._textOverlay or btn
@@ -267,6 +268,7 @@ local function markEUI(btn, data)
   local link, info = nil, nil
   if type(data) == "table" then link, info = FLT.Str(data.itemLink), data.info end
   local id = itemID(link) or (type(info) == "table" and type(info.itemID) == "number" and info.itemID) or nil
+  euiSeen[btn] = id or false
   local up, lighter = false, false
   if id and on() then up, lighter = isUpgrade(id, true, link) end
   local set = id and inSet(link) or false
@@ -421,6 +423,78 @@ function GM.Refresh()
   refreshEUI()
 end
 if FLT.QoL and FLT.QoL.On then FLT.QoL.On("arrowTiers", function() GM.Refresh() end) end
+
+-- Items lit up in the bags (6.23.0-beta12, user 28.12.2026: "mit dem selben highlight wie unser buff-reminder. muss aber in den taschen
+-- addons funktionieren die wir unterstuetzen. bagnon, baganator, ellesmereui und blizzard"): the proc glow on a frame of ours over each
+-- shown item button. get() -> { [item ID] = ... } (empty: over). Looked at twice a second only while it is on - whatever bag addon sorts or
+-- re-uses its buttons is followed; off when the bags close, when nothing is left or when the bags stay closed for a minute.
+local glowOf, glowGet, glowTicker, glowIDs, glowLit, glowEv = setmetatable({}, { __mode = "k" }), nil, nil, nil, 0, nil -- [host] = our frame on it
+local function eachItem(fn) -- fn(the frame to glow on, item ID or nil) for every item button that is on screen
+  for _, f in ipairs(bagFrames()) do
+    if f:IsVisible() then -- (not IsShown: Baganator and EllesmereUI leave the game's bags "shown" under a hidden parent)
+      for _, b in ipairs(buttonsOf(f)) do
+        if b:IsVisible() then fn(b, getContainerItemID and getContainerItemID(b.GetBagID and b:GetBagID() or f:GetID(), b:GetID())) end
+      end
+    end
+  end
+  local skins = Baganator and Baganator.API and Baganator.API.Skins
+  local ok, all = pcall(function() return skins and skins.GetAllFrames and skins.GetAllFrames() end)
+  for _, d in ipairs(ok and type(all) == "table" and all or {}) do
+    local b = d.regionType == "ItemButton" and d.region
+    if b and b:IsVisible() and b.GetBagID and getContainerItemID then -- (another character's items: no bag)
+      local bag, slot = b:GetBagID(), b:GetID()
+      if type(bag) == "number" and type(slot) == "number" and slot > 0 then fn(b, getContainerItemID(bag, slot)) end
+    end
+  end
+  for b in pairs(bagnonSeen) do
+    if b:IsVisible() then fn(b, type(b.info) == "table" and not (b.IsCached and b:IsCached()) and b.info.itemID or nil) end
+  end
+  for b, id in pairs(euiSeen) do
+    if b:IsVisible() then fn(type(b._textOverlay) == "table" and b._textOverlay.CreateTexture and b._textOverlay or b, id or nil) end
+  end
+end
+local function paintGlow(ids) -- -> is any bag open, how many are lit
+  local open, lit, n = false, {}, 0
+  eachItem(function(host, id)
+    open = true
+    if id and ids[id] then
+      local f = glowOf[host]
+      if not f then
+        f = CreateFrame("Frame", nil, host); f:SetPoint("CENTER"); glowOf[host] = f
+      end
+      f:SetSize(host:GetWidth(), host:GetHeight()); f:SetFrameLevel((host:GetFrameLevel() or 1) + 6)
+      if not lit[f] then lit[f] = true; n = n + 1 end
+    end
+  end)
+  for _, f in pairs(glowOf) do FLT.UI.Glow(f, lit[f] or false) end
+  return open, n
+end
+function GM.Glowing() return glowGet ~= nil, glowLit end
+-- a bag addon opens its own window (one that is loaded with its bags switched off never painted a button)
+function GM.OtherBags() return Baganator ~= nil or next(bagnonSeen) ~= nil or next(euiSeen) ~= nil end
+function GM.BagsOpen() local open = false; eachItem(function() open = true end); return open end
+function GM.Glow(get)
+  if glowTicker then glowTicker:Cancel(); glowTicker = nil end
+  glowGet, glowIDs, glowLit = get, nil, 0
+  if not glowEv then
+    glowEv = CreateFrame("Frame")
+    glowEv:SetScript("OnEvent", function() glowIDs = nil end) -- (get() again with the next look)
+  end
+  glowEv:UnregisterAllEvents()
+  if not get then paintGlow({}); return end
+  for _, e in ipairs({ "BAG_UPDATE_DELAYED", "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN" }) do glowEv:RegisterEvent(e) end
+  local was, waited = false, 0
+  local function tick()
+    if glowGet ~= get then return end
+    glowIDs = glowIDs or get()
+    local open
+    open, glowLit = paintGlow(glowIDs)
+    if open then was = true else waited = waited + 1 end
+    if next(glowIDs) == nil or was and not open or waited > 120 then GM.Glow(nil) end
+  end
+  glowTicker = C_Timer.NewTicker(0.5, function() FLT.SafeCall("GearMarks", tick) end)
+  tick()
+end
 
 -- /ofa rolltest ---------------------------------------------------------------------
 local TEST_ID = 999999

@@ -278,9 +278,9 @@ local function onEnter(pin)
   elseif e.book then
     local b = e.book
     GameTooltip:AddLine(FLT.ItemName and FLT.ItemName(b.itemId, b.name) or b.name, 1, 0.82, 0.2, true)
-    GameTooltip:AddLine(L["Library Book"] .. (b.container and b.container ~= "Library Book" and (" (" .. b.container .. ")") or ""), 0.8, 0.8, 0.8)
-    if b.subzone then GameTooltip:AddLine(FLT.ZoneName and FLT.ZoneName(b.subzone) or b.subzone, 1, 1, 1, true) end
-    if b.note then GameTooltip:AddLine(b.note, 0.85, 0.85, 0.85, true) end
+    GameTooltip:AddLine(L["Library Book"] .. (b.container and b.container ~= "Library Book" and (" (" .. L[b.container] .. ")") or ""), 0.8, 0.8, 0.8)
+    if b.subzone then GameTooltip:AddLine(L[b.subzone], 1, 1, 1, true) end
+    if b.note then GameTooltip:AddLine(L[b.note], 0.85, 0.85, 0.85, true) end
     GameTooltip:AddLine(L["Click: show in Library Books"], 0.4, 0.8, 1)
   else
     local title = (e.name and FLT.Name and FLT.Name(e.name) or e.name) or (KIND_LABEL[e.kind] and L[KIND_LABEL[e.kind]])
