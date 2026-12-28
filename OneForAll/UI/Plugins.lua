@@ -327,6 +327,29 @@ function API.GetRecipe(spellID)
   return e and recipe(e[1], e[2]) or nil
 end
 
+-- where to get a reagent of the professions (6.23.0, Discord Nemo / HHEA; user 27.12.2026: without the entries from Wowhead, w = 1);
+-- nil when we have nothing for it. Fresh tables, English names; inside an instance the spot is its entrance.
+function API.GetReagentSources(itemID)
+  local id = tonumber(itemID)
+  local s = id and FLT.REAGENT_SOURCES and FLT.REAGENT_SOURCES[id]
+  if not s or s.w then return nil end
+  local out = { itemID = id, vendors = {}, drops = {}, object = s.o, spots = {} }
+  for _, npc in ipairs(s.v or {}) do
+    local v = FLT.REAGENT_VENDORS and FLT.REAGENT_VENDORS[npc]
+    if v then
+      out.vendors[#out.vendors + 1] = { npcID = npc, name = v[1], mapID = v[2], x = v[3], y = v[4],
+        side = v[5] == "A" and "Alliance" or v[5] == "H" and "Horde" or nil, instance = v[6] }
+    end
+  end
+  for _, npc in ipairs(s.d or {}) do
+    local m = FLT.REAGENT_MOBS and FLT.REAGENT_MOBS[npc]
+    if m then out.drops[#out.drops + 1] = { npcID = npc, name = m[1], mapID = m[2], x = m[3], y = m[4], instance = m[6] } end
+  end
+  out.dropCount = s.dn or #out.drops
+  for i, z in ipairs(s.oz or {}) do out.spots[i] = { mapID = z[1], x = z[2], y = z[3], instance = z[5] } end
+  return out
+end
+
 OneForAll_API = API
 FLT.API = API -- (tests)
 
@@ -547,6 +570,10 @@ local function createPluginsPanel(parent)
   local note = FLT.NewFS(body, nil, "OVERLAY", "GameFontNormalLarge"); note:SetPoint("TOP", 0, -120); note:SetTextColor(1, 0.82, 0.20)
   local sub = FLT.NewFS(body, nil, "OVERLAY", "GameFontHighlight"); sub:SetPoint("TOP", note, "BOTTOM", 0, -12)
   sub:SetWidth(560); sub:SetJustifyH("CENTER"); sub:SetTextColor(0.84, 0.81, 0.74)
+  -- 6.23.0-beta10 (user 28.12.2026: "einen hinweis, falls noch nichts installiert ist, dass man plugins im discord finden kann")
+  local find = UI.GoldButton(body, L["Find plugins"], 150, 26, nil, 13); find:SetPoint("TOP", sub, "BOTTOM", 0, -18); find:Hide()
+  find:SetScript("OnClick", function() FLT:OpenPanel("community") end)
+  UI.NewMark(find, string.format(L["New in OneForAll %s."], "6.23.0")):SetPoint("LEFT", find, "RIGHT", 3, 0)
 
   local entries, shown = {}, nil
   local function show(key)
@@ -555,10 +582,11 @@ local function createPluginsPanel(parent)
     for i, b in ipairs(entries) do b:SetActive(pages[i] == p) end
     for _, o in ipairs(pages) do if o.frame and o ~= p then o.frame:Hide() end end
     if not p then
-      note:SetText(L["No plugins installed"]); sub:SetText(L["Other addons can add their own pages to OneForAll. They are listed here."])
-      note:Show(); sub:Show()
+      note:SetText(L["No plugins installed"]); sub:SetText(L["Other addons can add their own pages to OneForAll. They are listed here."] .. "\n\n" .. L["You can find plugins in our Discord, in the channel #integrations."])
+      note:Show(); sub:Show(); find:Show()
       return
     end
+    find:Hide()
     if type(OneForAllCharDB) == "table" then OneForAllCharDB.pluginPage = p.key end
     if not p.frame then build(p, body) end
     if p.failed then

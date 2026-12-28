@@ -38,6 +38,8 @@ local ROWS = {
     set = function(v) if not v and FLT.MapQuests then FLT.MapQuests.ShowHidden() end end },
   { key = "guildMap", label = N"Guild members" }, -- 6.2.2 (user 09.11.: a switch for it on the map)
   { key = "mapFog", label = N"Remove Fog" },
+  -- the colour for the unexplored parts, a drop-down like in Quality of Life (6.23.0, user 27.12.2026: "mir fehlt ... die Einstellung mit Tint")
+  { key = "mapFogTint", label = N"Tint unexplored areas", sub = true, new = "6.23.0", choices = function() return Q().FOG_TINT_OPTIONS or {} end },
   { key = "mapFade", label = N"See-through map while moving" }, -- 6.17.0-beta28 (user 15.12.2026 "ja dann mach rein")
   { key = "mapZoneLevel", label = N"Zone level range" },
   { key = "dungeonMapKey", label = N"Dungeon map on M",
@@ -66,16 +68,20 @@ local ROW_H = 21 -- slim (user 01.11.: covered too much of the map)
 local function paintMenu()
   local landmarks = Q().Get("mapLandmarks")
   for _, row in ipairs(menu.rows) do
-    row.check:SetShown(value(row.r))
+    row.check:SetShown(not row.r.choices and value(row.r))
+    if row.r.choices then
+      local cur = Q().Get(row.r.key) or "off"
+      for _, o in ipairs(row.r.choices()) do if o.key == cur then row.val:SetText(L[o.label]) end end
+    end
     -- the parts only work with their main switch on (Map Landmarks, or Quest icons for the continent switch)
-    local dim = row.r.sub and not (row.r.parent and Q().Get(row.r.parent) or (not row.r.parent and landmarks))
+    local dim = row.r.sub and not row.r.choices and not (row.r.parent and Q().Get(row.r.parent) or (not row.r.parent and landmarks))
     if row.r.count then
       local n = row.r.count()
       row.text:SetText(L[row.r.label] .. (n > 0 and (" (" .. n .. ")") or "")); dim = dim or n == 0
     end
     row.text:SetTextColor(dim and 0.5 or 0.92, dim and 0.5 or 0.90, dim and 0.5 or 0.84)
   end
-  local fogOn = Q().Get("mapFog") and true or false
+  local fogOn = (Q().Get("mapFog") or (Q().Get("mapFogTint") or "off") ~= "off") and true or false -- (a tint draws them without Remove Fog too)
   local v = Q().Get("mapFogAlpha") or 100
   menu.fog:SetValue(v); menu.fogVal:SetText(v .. " %")
   menu.fog:SetAlpha(fogOn and 1 or 0.4); menu.fog:EnableMouse(fogOn); menu.fog:EnableMouseWheel(fogOn)
@@ -95,7 +101,7 @@ local function buildMenu()
   catcher:SetScript("OnClick", function() menu:Hide() end)
   menu:SetFrameLevel(20)
   menu:SetScript("OnShow", function() catcher:Show() end)
-  menu:SetScript("OnHide", function() catcher:Hide() end)
+  menu:SetScript("OnHide", function() catcher:Hide(); if FLT.UI.CloseDropDown then FLT.UI.CloseDropDown() end end)
   if UISpecialFrames then table.insert(UISpecialFrames, "OneForAllWorldMapMenu") end
   menu.rows = {}
   local y, w = -6, 0
@@ -119,8 +125,23 @@ local function buildMenu()
     if r.new and FLT.UI.NewMark then -- yellow "!" for one release (CLAUDE.md "New" marks)
       local m = FLT.UI.NewMark(row, string.format(L["New in OneForAll %s."], r.new)); m:SetPoint("LEFT", row.text, "RIGHT", 3, 0)
     end
+    if r.choices then -- no tick box: the chosen entry on the right, a click opens the list
+      box:Hide()
+      local arrow = row:CreateTexture(nil, "OVERLAY"); arrow:SetSize(12, 12); arrow:SetPoint("RIGHT", -8, 0)
+      FLT.SetTex(arrow, FLT.UI.ASSET_ROOT .. "chevron"); arrow:SetTexCoord(0, 0.5, 0, 1)
+      row.val = FLT.NewFS(row, nil, "OVERLAY", "GameFontNormal"); row.val:SetPoint("RIGHT", arrow, "LEFT", -4, 0)
+      local most = 0
+      for _, o in ipairs(r.choices()) do row.val:SetText(L[o.label]); most = math.max(most, row.val:GetStringWidth() or 0) end
+      w = math.max(w, x + 18 + (row.text:GetStringWidth() or 150) + (r.new and 12 or 0) + 12 + most + 4 + 12 + 16)
+    end
     row.r = r
     row:SetScript("OnClick", function()
+      if r.choices then
+        local list = {}
+        for n, o in ipairs(r.choices()) do list[n] = { key = o.key, label = L[o.label] } end
+        FLT.UI.OpenDropDown(row, list, Q().Get(r.key) or "off", function(v) Q().Set(r.key, v); redraw(); paintMenu() end, 120)
+        return
+      end
       if r.set then r.set(not value(r)) else Q().Set(r.key, not value(r)) end
       redraw(); paintMenu()
     end)

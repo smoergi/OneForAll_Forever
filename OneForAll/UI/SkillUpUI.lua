@@ -849,8 +849,6 @@ function UI.CreateSkillUpPage(parent)
   tResale.value:SetTextColor(0.62, 0.62, 0.62)
   layoutTiles()
   local note = FLT.NewFS(f, nil, "OVERLAY", "GameFontDisableSmall"); note:SetPoint("TOPLEFT", 12, -234); note:SetPoint("RIGHT", f, "RIGHT", -10, 0)
-  local noteNew = UI.NewMark and UI.NewMark(f, string.format(L["New in OneForAll %s."], "6.22.0")) -- Working Overtime
-  if noteNew then noteNew:SetPoint("RIGHT", note, "LEFT", 1, 0); noteNew:Hide() end
   note:SetJustifyH("LEFT")
   local open = UI.GoldButton(f, L["Open guide"], 120, 24, nil, 12); open:SetPoint("TOPRIGHT", -10, -2)
   open.wantGreen = true; open:SetGreen(true) -- 6.2.12-beta17 (user 18.11.: it did not catch the eye); grey while there is no plan
@@ -961,7 +959,7 @@ function UI.CreateSkillUpPage(parent)
     empty:SetText("")
     if not plan then
       for _, t in ipairs(tiles) do t.value:SetText("-"); t.tip = nil end
-      note:SetText(""); if noteNew then noteNew:Hide() end; open:SetLook(false)
+      note:SetText(""); open:SetLook(false)
       child:SetHeight(1)
       return
     end
@@ -982,7 +980,6 @@ function UI.CreateSkillUpPage(parent)
     tResale.tip = string.format(L["Resale value at the auction house: about %s (not counted)"], money(plan.resale))
     local ot = SU.OvertimeText(plan.overtime)
     if ot then tCrafts.tip = tCrafts.tip .. "\n" .. ot .. "." end
-    if noteNew then noteNew:SetShown(ot ~= nil) end
     note:SetText((ot and ("|cff9d9d9d" .. ot .. "|r") or "") .. (ot and plan.guessed and "   " or "") .. (plan.guessed and ("|cffffb040" .. L["Some prices are estimates (no auction house price)."] .. "|r") or ""))
     local y = 0
     for _, step in ipairs(plan.steps) do

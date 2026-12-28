@@ -65,6 +65,7 @@ local function logError(tag, err)
     msg(L["An error was caught and the feature skipped. Type /ofa errors to see it (for a bug report)."])
   end
 end
+FLT.LogError = keepError -- (only into the list, nothing in the chat)
 function FLT.SafeCall(tag, fn, ...)
   -- (6.11.0-beta3: "attempt to call a nil value" alone said nothing - when no function is handed over, the log names the caller)
   if type(fn) ~= "function" then
@@ -557,14 +558,7 @@ SlashCmdList.ONEFORALL = function(cmd)
     elseif n ~= 1 then
       if want then msg(string.format(L["No gear set (or more than one) for \"%s\"."], want)) end
       msg(string.format(L["Your gear sets: %s. Put one on with /ofa set <name>."], table.concat(names, ", ")))
-    else
-      local missing, stuck = GV.EquipSet(hit)
-      if stuck == "combat" then msg(L["You cannot change gear sets in combat."])
-      else
-        if missing and missing > 0 then msg(string.format(L["%d item(s) of the set are not in your bags."], missing)) end
-        if type(stuck) == "number" and stuck > 0 then msg(string.format(L["%d item(s) could not be taken off: your bags are full."], stuck)) end
-      end
-    end
+    else GV.EquipTold(hit) end
   elseif cmd == "play" then
     if FLT.GuildGames then FLT.GuildGames.Toggle() end
   elseif cmd == "play invite" then

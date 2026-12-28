@@ -364,7 +364,10 @@ function FLT.TalentPointsPerTree(inspectUnit)
         local pts = { 0, 0, 0 }
         for _, p in ipairs(placed) do
           local ni = p.node.info
-          pts[p.tree] = (pts[p.tree] or 0) + (ni.currentRank or ni.ranksPurchased or 0)
+          local rank = ni.currentRank or ni.ranksPurchased or 0
+          pts[p.tree] = (pts[p.tree] or 0) + rank
+          -- 6.23.0-beta5 (Discord shemshari 30.11.2026, rule by the user 28.12.2026): Thick Hide or Primal Bite = a bear
+          if rank > 0 and classID == 11 and (p.key == "thick hide" or p.key == "primal bite") then pts.bear = true end
         end
         return pts
       end

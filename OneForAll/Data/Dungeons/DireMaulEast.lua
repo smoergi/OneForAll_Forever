@@ -86,6 +86,18 @@ FLT.DUNGEON_REGISTRY["Dire Maul: East"] = {
             turnin = "Lorekeeper Lydros, inside Dire Maul",
             rewardSummary = "13,200 XP",
         },
+        { -- back since 6.23.0-beta6
+            id = 7581,
+            liveXPFallback = 13200,
+            name = "The Prison's Bindings",
+            level = 60,
+            requires = 60,
+            class = "WARLOCK",
+            pickup = "Daio the Decrepit, Blasted Lands (34.1, 50.1)",
+            objective = "Travel to Dire Maul in Feralas and recover 15 Satyr Blood from the Wildspawn Satyr that inhabit the Warpwood Quarter. Return to Daio in the Tainted Scar when this is done.",
+            turnin = "Daio the Decrepit, Blasted Lands",
+            rewardSummary = "13,200 XP · 1g 98s",
+        },
     },
     bosses = {
         {

@@ -155,7 +155,8 @@ local function nodeIndex()
   -- herbs by their item's name in this client (other languages; also new Forever herbs of the guide data)
   local g = FLT.GATHER_GUIDE and FLT.GATHER_GUIDE.Herbalism
   for _, n in ipairs(g and g.nodes or {}) do
-    local name = GetItemInfo and GetItemInfo(n[1])
+    local get = (C_Item and C_Item.GetItemInfo) or GetItemInfo -- (only C_Item's in the Forever client)
+    local name = get and get(n[1])
     if type(name) == "string" and not nodeIdx[name] then nodeIdx[name] = { "Herbalism", n[2] } end
   end
   return nodeIdx
@@ -343,7 +344,9 @@ QoL.On("flightRemind", taxiSetup)
 
 -- 6.21.0-beta2, three wishes from Discord (5 votes each, user 23.12.2026) - each listens only while its switch is on -----------------
 -- a warning in the middle of the screen, in the chat and as a sound (like the durability warning)
-local function warn(text)
+local warn
+function QoL.Warn(text) warn(text) end -- (QoL/SetGuard.lua)
+warn = function(text)
   if UIErrorsFrame and UIErrorsFrame.AddMessage then UIErrorsFrame:AddMessage(text, 1, 0.35, 0.3) end
   if FLT.Msg then FLT.Msg(text) end
   if PlaySound and SOUNDKIT and SOUNDKIT.RAID_WARNING then pcall(PlaySound, SOUNDKIT.RAID_WARNING) end

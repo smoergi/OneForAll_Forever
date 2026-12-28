@@ -149,7 +149,9 @@ end
 
 -- the list -------------------------------------------------------------------------------------------------------------
 local COLS = { { "name", N"Item", 0 }, { "slot", N"Slot", 96 }, { "lvl", N"Level", 44 }, { "delta", N"Upgrade", 74 }, { "price", N"Price", 118 } }
-local function slotOf(e) local s = FLT.GEAR_LOC_SLOTS and (FLT.GEAR_LOC_SLOTS[e.loc] or {})[1]; return s end
+local function slotOf(e) -- the hand a one-hand weapon is valued for (e.hand, Suggested / Cheap), else the first slot
+  if e.hand and view ~= "wish" then return e.hand end
+  local s = FLT.GEAR_LOC_SLOTS and (FLT.GEAR_LOC_SLOTS[e.loc] or {})[1]; return s end
 local function slotWord(s) local w = s and FLT.GEAR_SLOT_NAME and FLT.GEAR_SLOT_NAME[s]; return w and (FLT.SlotWord and FLT.SlotWord(w) or L[w]) or "" end
 -- several slots picked: an item that fits one of them (a one-hander fits Main Hand and Off Hand)
 function AT.InSlots(e)
@@ -234,7 +236,7 @@ function AT.Paint()
     r.cells.lvl:SetText(lv and lv > 0 and tostring(lv) or "")
     local GV = FLT.GearValue
     local kind, pct
-    if GV then kind, pct = GV.Change(e.id, e.link) end
+    if GV then kind, pct = GV.Change(e.id, e.link, view ~= "wish" and e.hand or nil) end
     r.cells.delta:SetText(kind == "up" and ("|cff40ff40+" .. GV.Pct(pct) .. "%|r") or kind == "new" and ("|cff40ff40" .. L["new"] .. "|r")
       or kind == "down" and ("|cffff5050-" .. GV.Pct(pct) .. "%|r") or "")
     local price = AT.PriceOf(e)
@@ -287,8 +289,17 @@ function AT.Refresh(full)
     wipe(data)
     if st == "loading" then empty:SetText(string.format(L["Loading items (%d)"], left)); empty:Show(); AT.Paint(); return end
     for _, e in ipairs(out) do
+      -- several slots ticked and a one-hand weapon gains more in the hand that is not: its gain in the ticked one counts
+      local h = many > 1 and view ~= "wish" and e.hand
+      if h and not slots[h] and slots[33 - h] and FLT.GearValue then
+        local _, d = FLT.GearValue.Upgrade(e.id, e.link, 33 - h)
+        if d and d > 0 then e.hand, e.delta = 33 - h, d end
+      end
+      if h and not slots[e.hand] then e = nil end
+      if e then
       -- Suggested: only what the auction house sells (the rest is in the Armory); the wishlist shows all, what is not on sale greyed
       if (view ~= "suggest" or AT.PriceOf(e)) and (many < 2 or AT.InSlots(e)) then data[#data + 1] = e end
+      end
     end
     sortData()
     local still = false

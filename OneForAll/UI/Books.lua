@@ -40,15 +40,15 @@ local TERRITORY = {
 local function showBookTooltip(row, book)
   GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
   GameTooltip:AddLine(bookName(book), 1, 0.82, 0)
-  GameTooltip:AddLine((ZN(book.zone) or "?") .. (book.subzone and (" - " .. book.subzone) or ""), 0.84, 0.84, 0.84)
+  GameTooltip:AddLine((ZN(book.zone) or "?") .. (book.subzone and (" - " .. L[book.subzone]) or ""), 0.84, 0.84, 0.84)
 
   local territory = FLT:GetTerritory(book.zone)
   local t = TERRITORY[territory] or TERRITORY.Contested
   GameTooltip:AddLine(string.format(L["Territory: %s"], L[t.text]), unpack(t.color))
 
   if book.x then GameTooltip:AddLine(string.format(L["Coordinates: %.1f, %.1f"], book.x, book.y), 0.95, 0.88, 0.40) end
-  GameTooltip:AddLine(string.format(L["Object: %s"], book.container or L["Unknown"]), 0.65, 0.85, 1)
-  if book.note then GameTooltip:AddLine(book.note, 1, 0.82, 0, true) end
+  GameTooltip:AddLine(string.format(L["Object: %s"], L[book.container or "Unknown"]), 0.65, 0.85, 1)
+  if book.note then GameTooltip:AddLine(L[book.note], 1, 0.82, 0, true) end
 
   if book.status == "unknown" then GameTooltip:AddLine(L["Location status: unconfirmed"], 1, 0.35, 0.2)
   elseif book.status == "not-in-forever" then GameTooltip:AddLine(L["Location status: currently unavailable"], 1, 0.35, 0.2)
@@ -99,8 +99,8 @@ local function showBookRewardsPopup(frame)
     local head0=FLT.NewFS(p, nil,"OVERLAY","GameFontNormal"); head0:SetPoint("TOPLEFT",24,-90)
     head0:SetText((L["Turn in:"]:gsub(":%s*$",""))); head0:SetTextColor(FLT.TextC(1,0.82,0.20))
     local LIBRARIANS={
-      { side="Alliance", tc={0,0.25}, npc="Garion Wendell", place=N"Stormwind City, Mage Quarter", zone="Stormwind City", x=48.9, y=86.5 }, -- (6.4.1, Discord tyson_rp: 37.6 / 80.8 was the wrong spot; QuestieDB Forever)
-      { side="Horde", tc={0.25,0.5}, npc="Owen Thadd", place=N"Undercity, Magic Quarter", zone="Undercity", x=73.4, y=33.0 },
+      { side="Alliance", tc={0,0.25}, npc="Garion Wendell", npc4="Jennea Cannon", place=N"Stormwind City, Mage Quarter", zone="Stormwind City", x=48.9, y=86.5 }, -- (6.4.1, Discord tyson_rp: 37.6 / 80.8 was the wrong spot; QuestieDB Forever)
+      { side="Horde", tc={0.25,0.5}, npc="Owen Thadd", npc4="Oran Snakewrithe", place=N"Undercity, Magic Quarter", zone="Undercity", x=73.4, y=33.0 },
     }
     local ry=-112
     for _,lib in ipairs(LIBRARIANS) do
@@ -112,6 +112,10 @@ local function showBookRewardsPopup(frame)
       nm:SetText((FLT.Name and FLT.Name(lib.npc) or lib.npc) .. "  |cff9d9480(" .. L[lib.side] .. ")|r"); nm:SetTextColor(FLT.TextC(0.95,0.93,0.88))
       local pl=FLT.NewFS(row, nil,"OVERLAY","GameFontHighlightSmall"); pl:SetPoint("TOPLEFT",44,-22)
       pl:SetText(L[lib.place] .. string.format("  |cff9d9480%.1f, %.1f|r", lib.x, lib.y)); pl:SetTextColor(FLT.TextC(0.78,0.76,0.70))
+      -- 6.23.0-beta5 (Discord .dwiin 27.12.2026: Ka-Boom! and Northern Kalimdor went to Oran Snakewrithe): the books of set 4 and the
+      -- reward for 35 books belong to a second mage who stands next to the librarian (QuestieDB)
+      local n4=FLT.NewFS(row, nil,"OVERLAY","GameFontHighlightSmall"); n4:SetPoint("RIGHT",-92,0); n4:SetWidth(206); n4:SetJustifyH("RIGHT")
+      n4:SetText(string.format(L["Set 4 and the 35 book reward: %s"], FLT.Name and FLT.Name(lib.npc4) or lib.npc4)); n4:SetTextColor(FLT.TextC(0.78,0.76,0.70))
       local map=UI.GoldButton(row,L["Map"],74,22,UI.ASSET_ROOT.."icon_map",12); map:SetPoint("RIGHT",-8,0)
       map:SetScript("OnClick",function() FLT:ShowOnMap({ zone=lib.zone, x=lib.x, y=lib.y, name=FLT.Name and FLT.Name(lib.npc) or lib.npc }) end)
       ry=ry-44
@@ -281,7 +285,7 @@ local function createBooksPanel(frame)
 
     local crest = row:CreateTexture(nil, "ARTWORK"); crest:SetSize(24, 24); crest:SetPoint("CENTER", row, "LEFT", COL.side + COL_W.side / 2, 0)
     FLT.SetTex(crest, UI.ASSET_ROOT .. "faction_crests")
-    row.crest = crest
+    row.crest, row.nameText = crest, name
 
     local zone = FLT.NewFS(row, nil, "OVERLAY", "GameFontHighlightSmall")
     zone:SetPoint("LEFT", COL.zone + 10, 0); zone:SetWidth(COL_W.zone - 10); zone:SetJustifyH("LEFT")
@@ -362,6 +366,7 @@ local function createBooksPanel(frame)
     for _, row in ipairs(rows) do
       local st = FLT:GetBookState(row.book)
       local s = STATE[st] or STATE.missing
+      row.nameText:SetText(bookName(row.book)) -- (the client may know the item's name by now)
       row.statusText:SetText(L[s.text]); row.statusText:SetTextColor(unpack(s.color))
       row.statusDot:SetKind(s.mark); row.statusDot:SetColor(unpack(s.color))
       local territory = FLT:GetTerritory(row.book.zone)

@@ -42,6 +42,17 @@ FLT.DUNGEON_REGISTRY["Dire Maul: North"] = {
             turnin = "Knot Thimblejack, inside Dire Maul",
             rewardSummary = "17,650 XP",
         },
+        { -- back since 6.23.0-beta6
+            id = 5528,
+            name = "The Gordok Taste Test",
+            level = 60,
+            requires = 57,
+            pickup = "Stomper Kreeg, inside Dire Maul",
+            objective = "Talk to Stomper Kreeg after a tribute run and taste his brews.",
+            turnin = "Stomper Kreeg, inside Dire Maul",
+            rewardItems = {{18269, "Gordok Green Grog", 2}, {18284, "Kreeg's Stout Beatdown", 2}},
+            note = "Needs a tribute run: leave Stomper Kreeg alive and kill King Gordok, then talk to Kreeg.",
+        },
         {
             id = 5518,
             liveXPFallback = 17650,

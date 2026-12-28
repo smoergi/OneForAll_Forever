@@ -1342,6 +1342,8 @@ function UI.Confirm(text, onYes, yesLabel, secureMacro, altLabel, onAlt, checks)
     confirmFrame = f
   end
   local f = confirmFrame
+  local lost = f.lost; f.lost = nil
+  if lost and f:IsShown() then lost() end -- (an open question that wants to know when another one takes its place: GearSwitch)
   f.text:SetText(text); f.yes:SetLabel(yesLabel or L["Yes"])
   if altLabel and not f.alt then f.alt = GoldButton(f, "", 110, 26, nil, 13); f.alt:SetPoint("BOTTOM", 0, 18) end
   f.yes:ClearAllPoints(); f.no:ClearAllPoints()
@@ -1413,7 +1415,18 @@ end
 UI.DISCORD_URL = "https://discord.gg/bQhjSpdA3S" -- the invite does not expire (user 24.10.)
 UI.KOFI_URL = "https://ko-fi.com/smoergi" -- (as on the CurseForge page)
 local bugFrame
--- read-only box: typing puts the text back, a click selects it all
+-- a box to copy from (also UI/Community.lua, which draws its own): typing puts the text back, a click selects it all, Esc closes owner
+-- (no owner: only leaves the box)
+local function copyOnly(box, owner)
+  box:SetAutoFocus(false); box:SetFontObject("GameFontHighlightSmall")
+  box:SetScript("OnTextChanged", function(b, user) if user then b:SetText(b.value or ""); b:HighlightText() end end)
+  box:SetScript("OnEditFocusGained", function(b) b:HighlightText() end)
+  box:SetScript("OnEditFocusLost", function(b) b:HighlightText(0, 0) end) -- a marked link without focus would not copy
+  box:SetScript("OnMouseUp", function(b) b:SetFocus(); b:HighlightText() end)
+  box:SetScript("OnEscapePressed", function(b) if owner then owner:Hide() else b:ClearFocus() end end)
+  function box:SetValue(t) self.value = t; self:SetText(t); self:SetCursorPosition(0) end
+end
+UI.CopyOnly = copyOnly
 local function copyBox(parent, w, h, multi)
   local box
   if multi then
@@ -1427,12 +1440,7 @@ local function copyBox(parent, w, h, multi)
     box = FLT.SkinBlizz(CreateFrame("EditBox", nil, parent, "InputBoxTemplate")); box:SetSize(w, h)
     box.holder = box
   end
-  box:SetAutoFocus(false); box:SetFontObject("GameFontHighlightSmall")
-  box:SetScript("OnTextChanged", function(b, user) if user then b:SetText(b.value or ""); b:HighlightText() end end)
-  box:SetScript("OnEditFocusGained", function(b) b:HighlightText() end)
-  box:SetScript("OnMouseUp", function(b) b:SetFocus(); b:HighlightText() end)
-  box:SetScript("OnEscapePressed", function() parent:Hide() end)
-  function box:SetValue(t) self.value = t; self:SetText(t); self:SetCursorPosition(0) end
+  copyOnly(box, parent)
   return box
 end
 function UI.ShowBugReport()
@@ -1478,46 +1486,8 @@ function UI.ShowBugReport()
   end
   f.dc:SetValue(UI.DISCORD_URL)
   f.err:SetValue(table.concat(lines, "\n"))
-  f:Show()
+  f:Show(); f:Raise()
   f.dc:SetFocus(); f.dc:HighlightText()
-end
-
--- Support and community (title bar heart; 5.7.3: the Discord invite alone): the Ko-fi and the Discord link to copy, built on first use
-local discordFrame
-function UI.ShowDiscord()
-  if not discordFrame then
-    local f = CreateFrame("Frame", "OneForAllDiscord", UIParent)
-    f:SetSize(500, 250); f:SetPoint("CENTER", 0, 80); f:SetFrameStrata("FULLSCREEN_DIALOG"); f:EnableMouse(true)
-    f:SetMovable(true); f:SetClampedToScreen(true); f:RegisterForDrag("LeftButton")
-    f:SetScript("OnDragStart", f.StartMoving); f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    UI.FramedPanel(f)
-    for _, t in ipairs(OrnateFrame(f, f, 16, 3, "OVERLAY", 4)) do t:SetVertexColor(FLT.SkinC(1, 1, 1, 1)) end
-    local close = UI.CloseButton(f); close:SetPoint("TOPRIGHT", -12, -12)
-    local title = FLT.NewFS(f, nil, "OVERLAY", "GameFontNormalLarge"); title:SetPoint("TOP", 0, -20); title:SetWidth(420); title:SetWordWrap(false)
-    title:SetText(L["Community and support"]); title:SetTextColor(FLT.TextC(1, 0.82, 0.20))
-    -- one block per link: its name in gold, a line of text, the link to copy
-    local function block(y, name, line)
-      local h = FLT.NewFS(f, nil, "OVERLAY", "GameFontNormal"); h:SetPoint("TOPLEFT", 30, y); h:SetText(name)
-      h:SetTextColor(FLT.TextC(1, 0.82, 0.20))
-      local t = FLT.NewFS(f, nil, "OVERLAY", "GameFontHighlightSmall"); t:SetPoint("TOPLEFT", 30, y - 17); t:SetWidth(440)
-      t:SetJustifyH("LEFT"); t:SetText(line)
-      local box = copyBox(f, 434, 20); box:SetPoint("TOPLEFT", 36, y - 34)
-      return box
-    end
-    -- beta30 (user 07.12.2026: the title "Support the project and join the community" read as if only donors could join): a
-    -- neutral title. Ko-fi first, the Discord second (beta31, user 07.12.2026 14:15: "ko-fi sollte trotzdem ueber discord sein")
-    f.kofi = block(-56, "Ko-fi", L["Like the addon? A coffee keeps the project going. Thank you!"])
-    f.link = block(-122, "Discord", L["News, questions, bug reports and ideas."])
-    local hint = FLT.NewFS(f, nil, "OVERLAY", "GameFontDisableSmall"); hint:SetPoint("BOTTOMLEFT", 30, 22)
-    hint:SetText(L["Copy a link (Ctrl+C) and open it in your browser."])
-    local ok = GoldButton(f, L["Close"], 110, 26, nil, 13); ok:SetPoint("BOTTOMRIGHT", -28, 16)
-    ok:SetScript("OnClick", function() f:Hide() end)
-    if UISpecialFrames then table.insert(UISpecialFrames, "OneForAllDiscord") end
-    discordFrame = f
-  end
-  discordFrame.kofi:SetValue(UI.KOFI_URL)
-  discordFrame.link:SetValue(UI.DISCORD_URL)
-  discordFrame:Show()
 end
 
 -- TSM shopping search (6.4.0-beta1): TSM has no shopping list API, so the list is shown as one TSM search to copy
@@ -1545,7 +1515,7 @@ function UI.ShowTSMSearch(text, listName)
   end
   tsmFrame.title:SetText(listName and (L["TSM shopping search"] .. ": " .. listName) or L["TSM shopping search"])
   tsmFrame.box:SetValue(text or "")
-  tsmFrame:Show()
+  tsmFrame:Show(); tsmFrame:Raise()
   tsmFrame.box:SetFocus(); tsmFrame.box:HighlightText()
   return true
 end
@@ -1605,11 +1575,15 @@ function UI.OpenDropDown(owner, options, current, onPick, width)
     ddMenu = CreateFrame("Frame", nil, UIParent); ddMenu:SetFrameStrata("FULLSCREEN_DIALOG"); ddMenu:SetFrameLevel(20)
     ddMenu:EnableMouse(true); ddMenu:Hide()
     UI.FramedPanel(ddMenu)
+    if ddMenu.SetClampedToScreen then ddMenu:SetClampedToScreen(true) end
     ddMenu.rows = {}
     ddCatcher:SetScript("OnClick", function() ddMenu:Hide() end)
     ddMenu:SetScript("OnHide", function() ddCatcher:Hide() end)
   end
   if ddMenu:IsShown() and ddMenu.owner == owner then ddMenu:Hide(); return end
+  -- opened from something in the same strata (the world map's menu, 6.23.0): above it, and a click on it closes the list
+  local level = owner.GetFrameStrata and owner:GetFrameStrata() == "FULLSCREEN_DIALOG" and (owner:GetFrameLevel() or 0) + 20 or 20
+  ddMenu:SetFrameLevel(level); ddCatcher:SetFrameLevel(level > 20 and level - 1 or 1)
   local w = width or owner:GetWidth() or 170
   for _, r in ipairs(ddMenu.rows) do r:Hide() end
   for i, o in ipairs(options) do
@@ -1737,6 +1711,37 @@ function UI.OpenCascadeMenu(owner, build, onPick, width)
   cascade.owner, cascade.build, cascade.onPick, cascade.width = owner, build, onPick, width
   cascade.catcher:Show()
   cascadeShow(1, build(), owner)
+end
+-- the game's proc glow around a frame of ours (ActionButtonSpellAlertManager on newer clients, ActionButton_ShowOverlayGlow on older), else a
+-- pulsing border (an animation, no OnUpdate). From the buff reminder's "Flash cards"; since 6.23.0-beta12 also in the bags (GearMarks.lua)
+function UI.Glow(f, on)
+  on = on and true or false
+  if on == (f.glowOn or false) then return end
+  f.glowOn = on
+  if on and not f.glowHook then -- (the game stops its animation when the frame is hidden and does not start it again: once anew then)
+    f.glowHook = true
+    f:HookScript("OnShow", function(self) if self.glowOn then UI.Glow(self, false); UI.Glow(self, true) end end)
+  end
+  local M = ActionButtonSpellAlertManager
+  local show = type(M) == "table" and M.ShowAlert and function() return pcall(M.ShowAlert, M, f) end
+    or type(ActionButton_ShowOverlayGlow) == "function" and function() return pcall(ActionButton_ShowOverlayGlow, f) end
+  local hide = type(M) == "table" and M.HideAlert and function() return pcall(M.HideAlert, M, f) end
+    or type(ActionButton_HideOverlayGlow) == "function" and function() return pcall(ActionButton_HideOverlayGlow, f) end
+  local proc = show and hide and not f.noProc
+  if on and proc then
+    if not show() then f.noProc = true; proc = false end
+  elseif not on and proc then hide() end
+  if on and not proc and not f.glow then
+    f.glow = f:CreateTexture(nil, "OVERLAY", nil, 7); FLT.SetTex(f.glow, "Interface\\Buttons\\UI-ActionButton-Border")
+    f.glow:SetBlendMode("ADD"); f.glow:SetVertexColor(1, 0.85, 0.3, 1)
+    f.glow:SetPoint("CENTER"); f.glow:SetSize((f:GetWidth() or 36) * 1.9, (f:GetHeight() or 36) * 1.9)
+    f.pulse = f.glow:CreateAnimationGroup(); f.pulse:SetLooping("BOUNCE")
+    local a = f.pulse:CreateAnimation("Alpha"); a:SetFromAlpha(0.35); a:SetToAlpha(1); a:SetDuration(0.5)
+  end
+  if f.glow then
+    f.glow:SetShown(on and not proc)
+    if on and not proc then f.pulse:Play() elseif f.pulse:IsPlaying() then f.pulse:Stop() end
+  end
 end
 function UI.DropDownShown() return ddMenu ~= nil and ddMenu:IsShown() end
 

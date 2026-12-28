@@ -871,7 +871,6 @@ local function createArmoryPanel(parent)
   local upQuests = false -- Dungeon Sets shows the Tier 0.5 chain instead of a set list (6.22.0-beta10)
   local upB = UI.GoldButton(tabBar, L["T0.5 quests"], 126, 24, nil, 12)
   upB:SetScript("OnClick", function() if not upQuests then upQuests = true; show("dungeon") end end)
-  UI.NewMark(upB, string.format(L["New in OneForAll %s."], "6.22.0")):SetPoint("RIGHT", -6, 0)
   -- a set button leaves those two again; true = the page was drawn anew
   local function leaveExtra()
     if pvpRep and current == "pvp" then pvpRep = false; show(current); return true end
@@ -1529,14 +1528,26 @@ local function createArmoryPanel(parent)
   end
 
   -- Item names and ownership arrive later: redraw (throttled) while visible.
-  local pending, gearChanged, lastRedraw, otherEvent = false, false, 0, false
+  local pending, gearChanged, lastRedraw, otherEvent, otherAt, itemEvent = false, false, 0, false, nil, false
   local function redraw()
     pending = false
     lastRedraw = GetTime and GetTime() or 0
-    local changed, itemsOnly = gearChanged, not otherEvent; gearChanged, otherEvent = false, false
+    -- 6.23.0-beta7: a full pass of the Gear Planner that started after the last event (a click, the window just opened) has it already
+    if current == "gear" and otherEvent and otherAt and gear.fullAt and gear.fullAt > otherAt then otherEvent = false end
+    local changed, itemsOnly, items = gearChanged, not otherEvent, itemEvent; gearChanged, otherEvent, itemEvent = false, false, false
     if not panel:IsVisible() then return end
+    if current == "gear" and itemsOnly and not changed and not items then gear.PaintSlots(); return end -- (the list is up to date)
     if current == "rep" or (current == "pvp" and pvpRep) then refreshRep(true) elseif current == "quests" then questView:Refresh(true) elseif current == "chars" then charView:Refresh(true) elseif current == "gearsets" then setsView:Refresh() elseif current == "gear" then gear:Refresh(changed, itemsOnly) elseif current then refreshSets(true) end
   end
+  -- while many items arrive the redraws come at most every 1.5 s (each one goes through the whole list)
+  local function redrawSoon()
+    if pending then return end
+    pending = true
+    local now = GetTime and GetTime() or 0
+    local wait = math.max(0.4, 1.5 - (now - lastRedraw))
+    if C_Timer and C_Timer.After then C_Timer.After(wait, function() FLT.SafeCall("Armory", redraw) end) else redraw() end
+  end
+  local function other() otherEvent, otherAt = true, GetTime and GetTime() or nil end
   local ev = CreateFrame("Frame", nil, panel)
   ev:RegisterEvent("GET_ITEM_INFO_RECEIVED")
   pcall(ev.RegisterEvent, ev, "ITEM_DATA_LOAD_RESULT") -- C_Item.RequestLoadItemDataByID answers with this one (names in German)
@@ -1549,7 +1560,7 @@ local function createArmoryPanel(parent)
   ev:SetScript("OnEvent", function(_, event, id, success)
     if event == "PLAYER_EQUIPMENT_CHANGED" then gearChanged = true end
     -- 6.2.14: bags, reputation, quests can change what the Gear Planner lists - a full pass; item data alone does not
-    if event ~= "GET_ITEM_INFO_RECEIVED" and event ~= "ITEM_DATA_LOAD_RESULT" and panel:IsVisible() then otherEvent = true end
+    if event ~= "GET_ITEM_INFO_RECEIVED" and event ~= "ITEM_DATA_LOAD_RESULT" and panel:IsVisible() then other() end
     -- a failed load: no redraw (it would ask again). 6.2.10 (user 15.11., video: "All slots" lagged without end): the
     -- same for GET_ITEM_INFO_RECEIVED - items the server does not know failed, the redraw asked for them again, and so
     -- on forever. The Gear Planner leaves those items out (FLT.ItemLoadFailed).
@@ -1557,18 +1568,20 @@ local function createArmoryPanel(parent)
       if id then FLT.ItemLoadFailed = FLT.ItemLoadFailed or {}; FLT.ItemLoadFailed[id] = true end
       return
     end
-    if pending or not panel:IsVisible() then return end
+    if not panel:IsVisible() then return end
     -- 6.2.14 (user 22.11., video: the Gear Planner froze every 1.5 s in Orgrimmar): item data for items the planner does not
     -- wait for (other players' gear, chat links) is no reason to go through its whole list again
     if current == "gear" and (event == "GET_ITEM_INFO_RECEIVED" or event == "ITEM_DATA_LOAD_RESULT") and FLT.GearPlannerWants
       and not FLT.GearPlannerWants(id) then return end
-    pending = true
-    -- while many items arrive the redraws come at most every 1.5 s (each one goes through the whole list)
-    local now = GetTime and GetTime() or 0
-    local wait = math.max(0.4, 1.5 - (now - lastRedraw))
-    if C_Timer and C_Timer.After then C_Timer.After(wait, function() FLT.SafeCall("Armory", redraw) end) else redraw() end
+    if event == "GET_ITEM_INFO_RECEIVED" or event == "ITEM_DATA_LOAD_RESULT" then itemEvent = true end
+    redrawSoon()
   end)
-  panel.Refresh = function() if panel:IsVisible() and current then show(current) end end
+  -- 6.23.0-beta7: the open Gear Planner is not hidden and shown again (every bag change did that: the model loaded anew, two full
+  -- passes, and another character picked at the top jumped back to the own one) - it is redrawn like after the events above
+  panel.Refresh = function()
+    if not (panel:IsVisible() and current) then return end
+    if current == "gear" and gear:IsVisible() then other(); redrawSoon() else show(current) end
+  end
 
   show("gear")
   panel:Hide()

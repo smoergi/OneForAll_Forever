@@ -314,6 +314,14 @@ local function spellList(cid)
         if ok and yes then known[name] = rank end
       end
     end
+    -- 6.23.0-beta5 (Discord s0ulraider 09.12.2026: Arcane Wrath rank 2 - 4 missing): rank 1 of a talent spell is not in our list (no
+    -- trainer teaches it), so with only the talent learned nothing was known and the higher ranks stayed away
+    for id, name in pairs(FLT.TALENT_SPELL_IDS and FLT.TALENT_SPELL_IDS[cid] or {}) do
+      if not known[name] then
+        local ok, yes = pcall(IsPlayerSpell or IsSpellKnown or function() end, id)
+        if ok and yes then known[name] = 1 end
+      end
+    end
   end
   for _, s in ipairs(list) do
     local lvl, id, name, rank, race, talent, icon, quest = s[1], s[2], s[3], s[4], s[5], s[6], s[7], s[8]
@@ -915,6 +923,15 @@ local function refreshDemon(f, c, own)
   for _, e in ipairs(FLT.WARLOCK_GRIMOIRES or {}) do -- (sorted by level in the data file)
     if not (top[e.name] and e.rank <= top[e.name]) then e.own = own; list[#list + 1] = e end
   end
+  -- your own: ranks can be skipped, so of those you can learn now only the highest of each ability (6.23.0, Discord seekay1)
+  if own then
+    local best = {}
+    for _, e in ipairs(list) do if e.lvl <= level and e.rank > (best[e.name] or -1) then best[e.name] = e.rank end end
+    for i = #list, 1, -1 do
+      local e = list[i]
+      if e.lvl <= level and e.rank < best[e.name] then table.remove(list, i) end
+    end
+  end
   local y, ri, hi, lastGroup, stripe = 0, 0, 0, nil, 0
   local nowCount, nowCost = 0, 0
   local function head(text, r, g, b)
@@ -991,7 +1008,8 @@ end
 -- read the summoned demon when it comes out or learns something (warlocks only, once a moment after a burst)
 if myToken == "WARLOCK" then
   local dev, pending = CreateFrame("Frame"), false
-  for _, e in ipairs({ "UNIT_PET", "PET_BAR_UPDATE" }) do pcall(dev.RegisterEvent, dev, e) end
+  -- (6.23.0, Discord seekay1: learned grimoires stayed until /reload - an ability that is not on the pet's bar changes only the spellbook)
+  for _, e in ipairs({ "UNIT_PET", "PET_BAR_UPDATE", "SPELLS_CHANGED", "LEARNED_SPELL_IN_SKILL_LINE" }) do pcall(dev.RegisterEvent, dev, e) end
   dev:SetScript("OnEvent", function(_, event, unit)
     if event == "UNIT_PET" and unit ~= "player" then return end
     if pending then return end
@@ -1002,6 +1020,11 @@ if myToken == "WARLOCK" then
       if viewMode == "demon" and frame and frame:IsShown() then FLT.RefreshTrainerSpells() end
     end)
   end)
+end
+
+-- a pet ability rank was learned (UI/HunterPets.lua)
+function FLT.RefreshPetTraining()
+  if viewMode == "pet" and frame and frame:IsShown() then FLT.RefreshTrainerSpells() end
 end
 
 function FLT.RefreshTrainerSpells()

@@ -55,7 +55,9 @@ local NEWS_AUTO = true -- set true (and a new NEWS_ID) for the next release with
 -- "6.17.0"). The block of 6.11.0 dropped out.
 -- 6.22.0 (user 27.12.2026: Tier 0.5 quests, quest preparation, class reagents, Working Overtime; popup "Nein, kein Popup"): NOT shown
 -- automatically (NEWS_ID stays "6.17.0"). The block of 6.12.0 dropped out.
-local NEWS_ID = "6.17.0"
+-- 6.23.0 (user 28.12.2026: Auto switch, leftover quest items, Community and support; "Ja, aufpoppen"): shown automatically once. The block of
+-- 6.13.0 dropped out.
+local NEWS_ID = "6.23.0"
 
 -- images (optional): pictures in a row under the lines, each { tex, shown width, shown height, texcoord right,
 -- texcoord bottom } (made by tools/art/proc_news.py from the user's screenshots in source_images/news)
@@ -66,6 +68,22 @@ local NEWS_ID = "6.17.0"
 -- its block { ver, entries } on top and drops the eleventh; the older blocks stay as they are (their buttons must still lead somewhere -
 -- take a button out of an old block when its page is gone). The popup opens the newest block; the drop-down in its head shows the others.
 local NEWS = {
+ { ver = "6.23.0", entries = {
+  { icon = "Interface\\Icons\\INV_Chest_Plate16", title = N"Gear sets that switch by themselves", tab = "armory", gearsets = true, button = N"Open Gear Sets",
+    lines = {
+      N"|cff7fd4ffAuto switch|r - under \"Equip\" in the Gear Sets you pick a set for your primary and secondary talents, for dungeons, raids and battlegrounds.",
+      N"|cff7fd4ffAsk or automatic|r - a question comes first, or the set goes on right away. Leave the place and your old set comes back. Never in combat.",
+    } },
+  { icon = "Interface\\Icons\\INV_Misc_Note_01", title = N"Leftover quest items light up in your bags", tab = "qol", qol = "quests", button = N"Open Quality of Life",
+    lines = {
+      N"|cff7fd4ffShow in bags|r - lights up the quest items you no longer need, in the game's bags, Baganator, Bagnon and EllesmereUI. You delete them yourself.",
+      N"|cff7fd4ffInfo bar|r - the element \"Leftover quest items\" shows how many there are. Right-click the bar to add it.",
+    } },
+  { icon = UI.ASSET_ROOT .. "icon_heart", title = N"Community and support", tab = "community", button = N"Open the page",
+    lines = {
+      N"|cff7fd4ffThe heart|r - the button at the top of the window opens a page that thanks the supporters of OneForAll by name, with the Ko-fi and Discord links.",
+    } },
+ } },
  { ver = "6.22.0", entries = {
   { icon = "Interface\\Icons\\INV_Misc_Gem_01", title = N"The Tier 0.5 quests and what they cost", tab = "armory", button = N"Open the Armory",
     lines = {
@@ -208,22 +226,6 @@ local NEWS = {
     lines = {
       N"|cff7fd4ffRoute|r - the steps follow the shortest way from where you are, with breadcrumb quests and where each objective is done.",
       N"|cff7fd4ffProgress|r - quests in your log show their objectives like the quest log; it ends at the dungeon's door.",
-    } },
- } },
- { ver = "6.13.0", entries = {
-  { icon = "Interface\\Icons\\INV_Misc_Spyglass_03", title = N"Search all of OneForAll",
-    lines = {
-      N"|cff7fd4ffMagnifier|r - the button at the top of the window opens a search over the whole addon; type two letters, click a hit to jump there.",
-      N"|cff7fd4ffFinds|r - pages, dungeons, bosses, loot, quests, recipes, materials, books, hunter pets, talents, trainers, flight masters, settings and every item.",
-    } },
-  { icon = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01", title = N"Dungeons as tiles, the tracker as portraits", tab = "dungeons", button = N"Open Dungeons",
-    lines = {
-      N"|cff7fd4ffTiles|r - the button next to the dungeon list's search shows every dungeon and raid as a picture tile.",
-      N"|cff7fd4ffPortraits|r - the dungeon tracker shows the bosses as portraits now; the button next to its + switches back to the list.",
-    } },
-  { icon = "Interface\\Icons\\INV_Misc_Map_01", title = N"The game's map pin",
-    lines = {
-      N"|cff7fd4ffMap buttons|r - every map button in OneForAll sets the game's own map pin and tracks it, so you see the way on the minimap and screen.",
     } },
  } },
 }

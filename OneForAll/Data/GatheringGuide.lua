@@ -105,7 +105,8 @@ FLT.GATHER_GUIDE = {
     steps = {
       { 1, 100, objs = {"Buccaneer's Strongbox", "Practice Lockbox"}, B = {"The Barrens", "Redridge Mountains"},
         note = N"The strongboxes on the ship near Ratchet respawn in seconds; the chest at the bottom spawns a strong enemy." },
-      { 100, 150, objs = {"Waterlogged Footlocker"}, B = {"Ashenvale"}, note = N"Zoram Strand: footlockers on the shore, the ones in the water from 110." },
+      { 100, 150, objs = {"Waterlogged Footlocker"}, B = {"Ashenvale", "Redridge Mountains"},
+        note = N"Zoram Strand: footlockers on the shore, the ones in the water from 110. Also in the water of Lake Everstill in Redridge." },
       { 150, 225, objs = {"Battered Footlocker", "Dented Footlocker"}, B = {"Badlands"}, note = N"Angor Fortress: upstairs first, downstairs from 175." },
       { 225, 300, objs = {"Dented Footlocker"}, B = {"Searing Gorge", "Tanaris"}, note = N"The Slag Pit in Searing Gorge, or Lost Rigger Cove in Tanaris." },
     },

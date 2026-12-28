@@ -74,6 +74,62 @@ and add the file to OneForAll.toc before UI\MainFrame.lua.
 Changelog (newest first)
 ========================
 
+6.23.0 - Gear sets that switch by themselves, leftover quest items, Community and support
+================================================
+New files: close the game and start it again after the update, a /reload is not enough.
+
+Armory
+- Gear Sets > "Auto switch": picks a gear set for your primary and secondary talents, for dungeons, raids and battlegrounds. "Ask" shows
+  a question first, "Automatic" puts the set on right away. When you leave the place, the set you wore before comes back. Never in combat.
+- Gear Planner: opens with much less lag. A change in your bags no longer reloads the model and the whole list, and another character
+  picked at the top stays picked.
+- Gear Planner: the lists of Main Hand and Off Hand value a one-hand weapon for that hand only; "All slots" lists it under each hand it
+  improves.
+- Druids: with Thick Hide or Primal Bite the active spec is Feral (Bear), else Feral (Cat). A spec picked by hand stays.
+
+Quality of Life
+- Protect gear set items (Loot & Vendors, on): asks before you sell, disenchant or destroy an item of a gear set; one that another
+  addon sells is offered to be bought back.
+- Gear sets (Tooltips, on): item tooltips name your gear sets that hold the item ("Set: Shadow, Heal").
+- Leftover quest items: now under Quests. It knows every quest item, not only what mobs drop, and "Show in bags" lights them up in the
+  game's bags, Baganator, Bagnon and EllesmereUI Bags. Also as an element of the info bar.
+- World map menu: "Tint unexplored areas" under Remove Fog; the fog slider there also works with only a tint.
+
+Community and support
+- The heart in the title bar opens a page of its own that thanks the supporters by name, with the Ko-fi and Discord links to copy.
+- The plugins tab says where to find plugins while none is installed.
+
+Dungeons and quests
+- New in the quest lists: Healthy Dragon Scale and Justice and Retribution (Horde paladins, with its chain) in Scholomance, The Prison's
+  Bindings (warlocks) in Dire Maul: East, The Gordok Taste Test in Dire Maul: North.
+- The lowest level of four quests in Ruins of Lordaeron and Upper Blackrock Spire corrected.
+- Dungeon loot that drops with a random bonus (Archaedic Stone, Cragfists ...) says so in its tooltip.
+- World map: the removed quests Hearts of the Lost and Accessories of the Lost are gone.
+
+Professions and trainers
+- "Where to get": Wool, Silk and Mageweave Cloth show the mobs that drop them (it said "Alterac Granite"); pearls and clam meat show clams
+  and mobs; the spots of gems belong to the vein that is named.
+- Lockpicking shows your skill (it said "Not learned yet"), also in the overview and in the character list; Waterlogged Footlockers also in
+  Lake Everstill.
+- Class trainer: higher ranks of talent spells (Arcane Wrath, Pyroblast, Lacerate ...) are listed once you have the talent.
+- Warlock grimoires and hunter pet training update at once when you learn something; only the highest rank you can learn is shown.
+- Recipe sources corrected: Dragonbreath Chili, Barbaric Bracers, Schematic: Loot-A-Rang.
+- Merchant's Favor: recipe names in the client's language.
+
+Fixes
+- Bags full helper: items a running quest asks for are no longer suggested; grey items count at their sell price, never at the auction price.
+- Flight times also for the druids' own flights from Moonglade to Rut'theran Village and Thunder Bluff.
+- Quest marks on nameplates also for quests that ask for trade goods (Seasoned Wolf Kabobs: Lean Wolf Flank).
+- Library Books: the info window names Jennea Cannon / Oran Snakewrithe for the books of set 4 and the reward for 35 books; places, objects
+  and notes are translated.
+- The bug report window always opens in front of other OneForAll windows.
+
+For addon authors
+- OneForAll_API.GetReagentSources(itemID), see API.md.
+
+Data
+- Quest data and BiS lists updated.
+
 6.22.0 - Tier 0.5 quests with their costs, quest preparation checked
 ================================================
 Armory

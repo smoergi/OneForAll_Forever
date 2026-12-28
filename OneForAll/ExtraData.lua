@@ -155,14 +155,14 @@ local enchanting={
 }
 for _,r in ipairs(enchanting) do add("Enchanting",r[1],r[2],r[3]) end
 
--- Engineering (28)
+-- Engineering (27; Loot-A-Rang is out since 6.23.0-beta5: the quartermasters do not sell it, Discord yanthir 12.12.2026)
 local engineering={
   {"SAF-T Dynamite",25,45},{"SAF-T Tabs",25,45},{"SAF-T Copper Bomb",55,45},{"Satchel of Copper Bombs",85,45},{"EZ-Thro Wrap",100,45},
   {"EZ-Thro Copper Bomb XL",130,45},{"No Slip SAF-T Padding",145,45},{"Satchel of Bronze Bombs",165,180},{"Clanking Cord",175,180},
   {"Gizmo Girdle",175,180},{"SAF-T Bell",175,180},{"Whimsical Waistwrap",175,180},{"EZ-Thro Fireproof Fuse",190,180},
   {"Bent Goggles",200,180},{"Dented Goggles",200,180},{"Floppy Goggles",200,180},{"Stuckbutton Goggles",200,180},
   {"Compact Critter Carrier",225,270},{"Emergency Field Cloak",225,270},{"Satchel of Iron Bombs",230,270},{"Gnomish Army Knife",250,270},
-  {"SAF-T Disposable Parachute",250,270},{"Loot-A-Rang",275,270},{"Satchel of Dark Iron Bombs",285,270},{"Gnomish Poultryizer",300,360},
+  {"SAF-T Disposable Parachute",250,270},{"Satchel of Dark Iron Bombs",285,270},{"Gnomish Poultryizer",300,360},
   {"Stealthman 52",300,360},{"Ultralight Goblin Glider",300,360},{"Ultrasafe Rechargeable Battery",300,360},
 }
 for _,r in ipairs(engineering) do add("Engineering",r[1],r[2],r[3]) end

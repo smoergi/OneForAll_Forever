@@ -551,6 +551,10 @@ tryShowItemTooltip = function(owner, item)
       end)
     end
     if ok and (not GameTooltip.NumLines or GameTooltip:NumLines() > 0) then
+      -- 6.23.0-beta5 (Discord saosin 08.12.2026: Archaedic Stone, Cragfists): the item link has only the fixed stats
+      if FLT.LOOT_RANDOM and FLT.LOOT_RANDOM[rec.id] then
+        GameTooltip:AddLine(L["Drops with a random bonus (\"of the ...\"): each drop has more stats than shown here."], 0.65, 0.85, 1, true)
+      end
       if rec.summary then
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine(DISPLAY_NAME, 1, 0.82, 0.20)

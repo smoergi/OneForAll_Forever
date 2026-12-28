@@ -234,7 +234,7 @@ local function paint()
     bar.text:SetText("|cff9d9d9d" .. fmt(t) .. "|r")
     bar.fill:Hide()
   end
-  bar.dest:SetText(short(f.to))
+  bar.dest:SetText(f.label or short(f.to))
   -- the line below: where it lands after "Request stop", the next stop of the route, or the destination's zone
   local line, ntime
   if f.landAt then
@@ -242,7 +242,7 @@ local function paint()
   else
     local st, inSecs = nextStop(f, t)
     if st then line, ntime = string.format(L["Next: %s"], "|cffffffff" .. (short(st.name) or "?") .. "|r"), fmt(inSecs)
-    else line = zoneOf(f.to) end
+    else line = f.zone or zoneOf(f.to) end
   end
   bar.next:SetText(line or ""); bar.ntime:SetText(ntime or "")
   -- the names take the room the time column leaves (both lines end before the wider of the two times)
@@ -283,8 +283,26 @@ local function landed()
     d.flightPace = d.flightPace and (d.flightPace * 0.8 + pace * 0.2) or pace
   end
 end
+-- 6.23.0-beta5 (Discord the_giefster / flinzy 04.12.2026): the druids' own flight masters in Moonglade fly at once from the talk window,
+-- without the flight map (no TakeTaxiNode): Nighthaven -> Rut'theran Village / Thunder Bluff
+local function druidFlight()
+  local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+  if map ~= 1450 or not UnitClass or select(2, UnitClass("player")) ~= "DRUID" then return nil end
+  local horde = UnitFactionGroup and UnitFactionGroup("player") == "Horde"
+  local from, to = "Nighthaven, Moonglade", horde and "Thunder Bluff, Mulgore" or "Rut'theran Village, Teldrassil"
+  local raw = pathSecs(horde and 63 or 62, horde and 22 or 27)
+  if not raw then return nil end
+  raw = raw + OVERHEAD
+  local d = db()
+  if not d then return nil end
+  return { from = from, to = to, est = d.flightTimes[from .. ">" .. to] or raw * (d.flightFactor or 1), raw = raw,
+    label = horde and (FLT.ZoneName and FLT.ZoneName("Thunder Bluff") or "Thunder Bluff") or L["Rut'theran Village"], -- (from / to are the keys)
+    zone = FLT.ZoneName and FLT.ZoneName(horde and "Mulgore" or "Teldrassil") }
+end
 local function takeOff()
-  if not (picked and on()) then return end
+  if not on() then return end
+  if not picked then picked = druidFlight() end
+  if not picked then return end
   flight = picked; picked = nil
   flight.start = GetTime and GetTime() or 0
   if not bar then makeBar() end
