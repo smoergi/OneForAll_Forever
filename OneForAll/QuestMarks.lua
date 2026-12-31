@@ -160,13 +160,24 @@ local function shown(f)
   if not ok or FLT.IsSecret(v) then return false end
   return v and true or false
 end
+-- a frame's scale as a plain number (1 when unknown or secret): nameplate addons give their bars a scale of their own
+local function scaleOf(f)
+  local s = f and f.GetEffectiveScale and num(f:GetEffectiveScale())
+  return s and s > 0 and s or 1
+end
+local function isBar(c) return c.IsObjectType and c:IsObjectType("StatusBar") end
 local function addonBar(f, skip, depth, best, bestA)
-  for _, c in ipairs({ f:GetChildren() }) do
+  local kids, main = { f:GetChildren() }, nil
+  -- the bar a frame itself calls its health / status bar is the one, not its helpers: Platynator 563 has an invisible absorb bar of the
+  -- same size, created first, that starts where the health ends
+  for _, c in ipairs(kids) do if (c == f.healthBar or c == f.statusBar) and shown(c) and isBar(c) and (not main or c == f.healthBar) then main = c end end
+  for _, c in ipairs(kids) do
     if c ~= skip and shown(c) then
-      if c.IsObjectType and c:IsObjectType("StatusBar") then
+      if isBar(c) and (not main or c == main) then
         local w, h = num(c:GetWidth()), num(c:GetHeight())
         -- secret sizes: the bar the addon calls its health / status bar wins, else the first one found
-        local a = (w and h) and w * h or ((f.statusBar == c or f.healthBar == c) and 1e9 or 1)
+        local s = scaleOf(c)
+        local a = (w and h) and w * h * s * s or ((f.statusBar == c or f.healthBar == c) and 1e9 or 1)
         if a > bestA then best, bestA = c, a end
       end
       if depth < 3 then best, bestA = addonBar(c, skip, depth + 1, best, bestA) end
@@ -179,7 +190,12 @@ local function visibleBar(plate, uf)
   if bar and (not uf.IsVisible or shown(uf)) and (not uf.GetEffectiveAlpha or (num(uf:GetEffectiveAlpha()) or 1) > 0.05)
     and (not bar.IsVisible or shown(bar)) then return bar, true end
   local c = plate.ofaBar
-  if not shown(c) then c = plate.GetChildren and addonBar(plate, uf, 1, nil, 0); plate.ofaBar = c end
+  -- (the addon's bars come from a pool: one it gave to another plate meanwhile is not ours any more)
+  local up = c
+  for _ = 1, 4 do
+    if up and up ~= plate then up = up.GetParent and up:GetParent(); if FLT.IsSecret(up) then up = nil end end
+  end
+  if up ~= plate or not shown(c) then c = plate.GetChildren and addonBar(plate, uf, 1, nil, 0); plate.ofaBar = c end
   if c then return c, false end
   return bar or plate, true
 end
@@ -219,6 +235,9 @@ local function place(plate, m)
       elseif at.z == "R" then ok = pcall(m.SetPoint, m, "CENTER", to, "RIGHT", extra + x, y)
       else ok = pcall(m.SetPoint, m, "CENTER", to, "LEFT", at.x * (w + extra), y) end -- across the bar and the level box
     else
+      -- the bar's width is in ITS scale (Platynator's art: 2.5 times the seen width), the offset in the mark's (user 30.12.2026: the
+      -- sword stood most of a bar's length away)
+      if bar.GetWidth and num(bar:GetWidth()) then w = w * scaleOf(bar) / scaleOf(m) end
       local half = w / 2
       if at.z == "L" then ok = pcall(m.SetPoint, m, "CENTER", plate, "CENTER", x - half, y)
       elseif at.z == "R" then ok = pcall(m.SetPoint, m, "CENTER", plate, "CENTER", half + extra + x, y)

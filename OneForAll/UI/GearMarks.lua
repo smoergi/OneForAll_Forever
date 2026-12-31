@@ -78,6 +78,7 @@ end
 GM.On, GM.IsUpgrade = on, isUpgrade -- (UI/AllBossLoot.lua sorts by them)
 local ARROW = { spec = "icon_arrow_up_blue", both = "icon_arrow_up_both", ybot = "icon_arrow_up_yellow_both" }
 local function arrowFile(lighter) return ARROW[lighter] or (lighter and "icon_arrow_up_yellow") or "icon_arrow_up" end
+GM.ArrowFile = arrowFile -- (the public API, UI/Plugins.lua)
 -- sets a mark's arrow picture; the two-arrow pictures are twice as wide (h = the mark's height)
 local function setArrow(t, lighter, h)
   local f = arrowFile(lighter)
@@ -223,8 +224,33 @@ local function hookBaganator()
     local t = button:CreateTexture(nil, "OVERLAY"); t:SetSize(15, 15); FLT.SetTex(t, ASSET .. "icon_arrow_up")
     return t
   end, { corner = "top_left", priority = 1 })
+  -- our gear sets as item sets (6.24.0-beta3, user 29.12.2026; Discord 1575910249532227734): with "Category groups" one group per set,
+  -- and Baganator's own set icons. It calls these while it draws the bags: an error must not get out. A set of the same name in the
+  -- game's equipment manager is named by Baganator already - named twice there would be two groups (it groups by the name).
+  if api.RegisterItemSetSource then
+    pcall(api.RegisterItemSetSource, "OneForAll", "oneforall", function(_, _, link)
+      local GV = FLT.GearValue
+      local ok, sets = pcall(GV and GV.BagSets or function() end, FLT.Str(link))
+      return ok and sets or nil
+    end, function()
+      local GV, names, seen = FLT.GearValue, {}, {}
+      local ok, sets = pcall(GV and GV.AllBagSets or function() end)
+      for _, s in ipairs(ok and sets or {}) do
+        local got, id = pcall(C_EquipmentSet and C_EquipmentSet.GetEquipmentSetID or function() end, s.name)
+        if not (got and id) and not seen[s.name] then seen[s.name] = true; names[#names + 1] = s.name end
+      end
+      return names
+    end)
+  end
   pcall(api.RegisterCornerWidget, L["OneForAll: gear set"], "oneforall_gearset", function(_, details)
-    return inSet(details and FLT.Str(details.itemLink))
+    local link = details and FLT.Str(details.itemLink)
+    if not inSet(link) then return false end
+    -- Baganator's own shield is in a corner and marks this item too: one is enough
+    if api.RegisterItemSetSource and api.GetCurrentCornerForWidget and details.setInfo then
+      local ok, corner = pcall(api.GetCurrentCornerForWidget, "equipment_set")
+      if ok and corner then return false end
+    end
+    return true
   end, function(button)
     local t = button:CreateTexture(nil, "OVERLAY"); t:SetSize(13, 13); FLT.SetTex(t, ASSET .. "icon_set_mark")
     return t
@@ -251,6 +277,33 @@ local function hookBagnon()
   if bagnon or not (item and type(item.UpdateUpgradeIcon) == "function") then return end
   bagnon = true
   hooksecurefunc(item, "UpdateUpgradeIcon", markBagnon)
+end
+-- one filter tab per gear set (6.24.0-beta3) through Bagnon's Rules API (github.com/Jaliborc/BagBrother/wiki/Rules-API); the player picks in
+-- Bagnon which tabs he sees, as with the sets of the game's equipment manager
+local tabs = {} -- [the set's id] = its rule; the id stays when the set is renamed, so the player's choice of tabs does too
+local function bagnonTabs()
+  local R = type(Bagnon) == "table" and type(Bagnon.Rules) == "table" and Bagnon.Rules
+  local GV = FLT.GearValue
+  if not (R and R.Register and R.Unregister and GV and GV.AllBagSets) then return end
+  local now = {}
+  for _, s in ipairs(GV.AllBagSets()) do now[s.id] = s end
+  for id, rule in pairs(tabs) do
+    if not now[id] then pcall(R.Unregister, R, rule.id); tabs[id] = nil end
+  end
+  for id, s in pairs(now) do
+    local rule = tabs[id]
+    if not rule or rule.title ~= s.name or rule.icon ~= s.iconTexture then
+      if rule then pcall(R.Unregister, R, rule.id) end -- (the same table again: it stays the open tab)
+      rule = rule or { id = "oneforall#" .. id, filter = function(_, _, _, _, info)
+        if not tabs[id] then return true end -- (deleted while its tab is open: everything, not an empty bag)
+        for _, x in ipairs(GV.BagSets(type(info) == "table" and FLT.Str(info.hyperlink) or nil) or {}) do if x.id == id then return true end end
+        return false
+      end }
+      rule.title, rule.icon = s.name, s.iconTexture
+      tabs[id] = rule
+      pcall(R.Register, R, rule)
+    end
+  end
 end
 
 -- EllesmereUI Bags (6.20.0-beta7, Discord pethrax 20.12.2026, "Planned" by the user): it replaces the bag frames with buttons of its
@@ -402,12 +455,19 @@ ev:SetScript("OnEvent", function(self, event)
     end
     hookBaganator()
     hookBagnon()
+    if type(Bagnon) == "table" and Bagnon.Rules then
+      C_Timer.After(0, function() -- (its rules are ready after its own login work)
+        FLT.SafeCall("Bagnon tabs", bagnonTabs)
+        if FLT.GearValue and FLT.GearValue.OnSets then FLT.GearValue.OnSets(bagnonTabs) end
+      end)
+    end
     hookEUIBags()
     if QuestInfo_Display then hooksecurefunc("QuestInfo_Display", markQuest) end
     -- worn gear or item data changed: the visible bags again (debounced)
     self:RegisterEvent("PLAYER_EQUIPMENT_CHANGED"); self:RegisterEvent("GET_ITEM_INFO_RECEIVED")
     return
   end
+  if event == "PLAYER_EQUIPMENT_CHANGED" and FLT.TellSoon then FLT.TellSoon("UPGRADES_CHANGED") end
   if event == "PLAYER_EQUIPMENT_CHANGED" and baganator and baganator.RequestItemButtonsRefresh then
     pcall(baganator.RequestItemButtonsRefresh)
   end
@@ -417,12 +477,13 @@ end)
 
 -- other weights (spec picked in the Gear Planner): bags and Baganator again
 function GM.Refresh()
+  if FLT.TellSoon then FLT.TellSoon("UPGRADES_CHANGED") end -- (public API event, UI/Plugins.lua)
   GM.RefreshBags()
   for b in pairs(bagnonSeen) do if b:IsVisible() then markBagnon(b) end end
   if baganator and baganator.RequestItemButtonsRefresh then pcall(baganator.RequestItemButtonsRefresh) end
   refreshEUI()
 end
-if FLT.QoL and FLT.QoL.On then FLT.QoL.On("arrowTiers", function() GM.Refresh() end) end
+if FLT.QoL and FLT.QoL.On then for _, k in ipairs({ "arrowTiers", "gearValue" }) do FLT.QoL.On(k, function() GM.Refresh() end) end end
 
 -- Items lit up in the bags (6.23.0-beta12, user 28.12.2026: "mit dem selben highlight wie unser buff-reminder. muss aber in den taschen
 -- addons funktionieren die wir unterstuetzen. bagnon, baganator, ellesmereui und blizzard"): the proc glow on a frame of ours over each

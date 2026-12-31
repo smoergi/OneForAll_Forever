@@ -144,9 +144,10 @@ local function stateFor(classID)
   return store[classID]
 end
 
--- Two saved presets per class (OneForAllDB.talentPresets[classID][1|2]).
--- The planner edits a working copy (stateFor); "Save Preset" stores it in the
--- open preset, choosing a preset loads it into the working copy.
+-- The saved presets per class (OneForAllDB.talentPresets[classID] = list; two until 6.23.0, since 6.24.0 as many as wanted, each
+-- with a name of its own). p.id stays the same for good (UI/TalentGuide.lua remembers it), list.last = the highest id ever given.
+-- The planner edits a working copy (stateFor); "Save preset" stores it in the open preset, choosing a preset loads it.
+local MAX_PRESETS = 20
 local presetFallback = {}
 local function presetsFor(classID)
   local store = presetFallback
@@ -157,13 +158,20 @@ local function presetsFor(classID)
   if not store[classID] then
     -- first use: the existing plan becomes preset 1
     local st=stateFor(classID)
-    local p1={ranks={},entries={}}
+    local p1={ranks={},entries={},order={}}
     for k,v in pairs(st.ranks) do p1.ranks[k]=v end
     for k,v in pairs(st.entries) do p1.entries[k]=v end
+    for i,v in ipairs(st.order or {}) do p1.order[i]=v end
     store[classID]={ p1, {ranks={},entries={}} }
   end
-  return store[classID]
+  local list=store[classID]
+  for i,p in ipairs(list) do
+    if not p.id then p.id=math.max(list.last or 0,i-1)+1 end
+    list.last=math.max(list.last or 0,p.id)
+  end
+  return list
 end
+local function presetName(p) return p.name or string.format(L["Preset %d"],p.id) end
 -- the point order (6.5.0, Discord gold.k 16 votes + 3 more posts: "which points and which order ... Level 10, Level 11"): every
 -- left click adds the talent to st.order, a right click takes its last point out again; kept with the preset
 local function copyInto(dst, src)
@@ -173,8 +181,8 @@ local function copyInto(dst, src)
   dst.order=dst.order or {}; wipe(dst.order)
   for i,v in ipairs(src.order or {}) do dst.order[i]=v end
 end
--- the order as it stands: each talent at most as often as its rank, in click order; points without one (older plans, imports)
--- are not in it
+-- the order as it stands: each talent at most as often as its rank, in click order; points without one (older plans,
+-- imports of links without an order) are not in it
 local function pointOrder(st)
   local out,seen={},{}
   for _,nodeID in ipairs(st.order or {}) do
@@ -183,9 +191,15 @@ local function pointOrder(st)
   end
   return out
 end
+local gone={} -- talents of saved plans the game no longer has: the shown plan drops them, which is no change by the player
 local function samePlan(a, b)
-  for k,v in pairs(a.ranks) do if (b.ranks[k] or 0)~=v then return false end end
-  for k,v in pairs(b.ranks) do if (a.ranks[k] or 0)~=v then return false end end
+  for k,v in pairs(a.ranks) do if not gone[k] and (b.ranks[k] or 0)~=v then return false end end
+  for k,v in pairs(b.ranks) do if not gone[k] and (a.ranks[k] or 0)~=v then return false end end
+  -- the same talents in another order are a change too (6.24.0: a link can bring only its order)
+  local function order(st) local out={} for _,e in ipairs(pointOrder(st)) do if not gone[e.nodeID] then out[#out+1]=e end end return out end
+  local oa,ob=order(a),order(b)
+  if #oa~=#ob then return false end
+  for i,e in ipairs(oa) do if e.nodeID~=ob[i].nodeID then return false end end
   return true
 end
 
@@ -230,6 +244,9 @@ local function entryDetails(configID, nodeInfo, preferredEntry)
   local icon=(di and di.overrideIcon) or spellIcon(sid) or "Interface\\Icons\\INV_Misc_QuestionMark"
   return entryID,di,sid,name,icon
 end
+
+-- for the marks in the game's talent window (UI/TalentGuide.lua)
+FLT.TalentPresets={ List=presetsFor, Name=presetName, Order=pointOrder, Details=entryDetails }
 
 local function collectNodes(configID)
   local ci=C_Traits.GetConfigInfo(configID)
@@ -425,9 +442,14 @@ end
 -- (tree, row, column), trees joined by "-", trailing zeros dropped:
 --   talentsforever:    talentsforever.com/<class>/<level>/<t1>-<t2>-<t3>[-<order>]-<version>
 --   wowforevertalents: wowforevertalents.com/<class>/?t=<version letter><t1>-<t2>-<t3>
---   ours:              OFA1:<CLASS>:<x/y/z>:<t1>-<t2>-<t3>  (x/y/z is only for reading, not used)
+--   ours:              OFA1:<CLASS>:<x/y/z>:<t1>-<t2>-<t3>[-<order>-1]  (x/y/z is only for reading, not used; the order since 6.24.0,
+--                      written like talentsforever's - older versions read the three trees and leave it out)
+-- <order> (talentsforever only, when the points were placed one by one) is the point order: one symbol per run of points
+-- in a talent - its place among all talents of the class, tree after tree, in ORDER_SYMBOLS - and a digit 1-4 behind it
+-- when the run stops before the talent's rank in the build. Three Legacy parts can stand between the trees and the order.
 local TC = {}
 FLT.TalentCode = TC
+local ORDER_SYMBOLS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz056789" -- 1-4 are the run lengths
 local treeCache = {}
 -- the talents of a class per tree, in code order: { [tree] = { {key=, max=}, ... } }
 function TC.Trees(classID)
@@ -447,22 +469,22 @@ local function classByToken(token)
   token = token and string.upper(token)
   for id, d in pairs(FLT.TALENT_DATA or {}) do if d.token == token then return id end end
 end
--- text -> classID, { tree digit strings } or nil, error text
+-- text -> classID, { tree digit strings }, order code (or nil) - or nil, error text
 function TC.Parse(text)
   text = type(text) == "string" and text:gsub("%s", "") or ""
-  local token, codes
+  local token, codes, hasOrder
   local own = text:match("^OFA1:(.+)$")
   if own then
     local parts = {}
     for p in (own .. ":"):gmatch("([^:]*):") do parts[#parts + 1] = p end
-    token, codes = parts[1], parts[#parts]
+    token, codes, hasOrder = parts[1], parts[#parts], true
   elseif text:lower():find("wowforevertalents") then
     token = text:match("wowforevertalents%.com/(%a+)")
     codes = text:match("[?&]t=([%w%-]+)")
     codes = codes and codes:gsub("^%a+", "") -- the version letter in front
   elseif text:lower():find("talentsforever") then
     local cls, rest = text:match("talentsforever%.com/(%a+)/%d+/([%w%-]+)")
-    token, codes = cls, rest
+    token, codes, hasOrder = cls, rest, true
   else
     return nil, L["Paste a build link of talentsforever.com or wowforevertalents.com, or an OneForAll build string."]
   end
@@ -483,10 +505,55 @@ function TC.Parse(text)
     end
   end
   if total > 51 then return nil, L["The build has more than 51 points."] end
-  return classID, trees
+  -- trees, order, version = 5 parts; with the three Legacy parts 8
+  local order = hasOrder and ((#parts == 5 and parts[4]) or (#parts == 8 and parts[7])) or nil
+  if order == "" then order = nil end
+  return classID, trees, order
 end
--- classID, { [talent key] = rank } -> our string
-function TC.Encode(classID, ranks)
+-- the order code of a link -> { talent key, ... }, one entry per point; nil when it does not fit the build
+function TC.Order(classID, trees, code)
+  if not code then return nil end
+  local flat, total = {}, 0
+  for i, list in ipairs(TC.Trees(classID)) do
+    for k, t in ipairs(list) do
+      local r = tonumber(trees[i]:sub(k, k)) or 0
+      flat[#flat + 1] = { key = t.key, left = r }; total = total + r
+    end
+  end
+  local out, pos = {}, 1
+  while pos <= #code do
+    local t = flat[ORDER_SYMBOLS:find(code:sub(pos, pos), 1, true) or 0]
+    if not t then return nil end
+    local run = code:match("^[1-4]", pos + 1)
+    pos = pos + (run and 2 or 1)
+    run = tonumber(run) or t.left
+    if run < 1 or run > t.left then return nil end
+    t.left = t.left - run
+    for _ = 1, run do out[#out + 1] = t.key end
+  end
+  return #out == total and out or nil
+end
+-- the points as { talent key, ... } in their order -> the order code (the other way round: TC.Order); nil when it is not complete
+function TC.OrderCode(classID, ranks, keys)
+  local symbol, left, n, total = {}, {}, 0, 0
+  for _, list in ipairs(TC.Trees(classID)) do
+    for _, t in ipairs(list) do
+      n = n + 1; symbol[t.key] = ORDER_SYMBOLS:sub(n, n); left[t.key] = ranks[t.key] or 0; total = total + left[t.key]
+    end
+  end
+  if total == 0 or #keys ~= total then return nil end
+  local out, i = {}, 1
+  while i <= #keys do
+    local key, run = keys[i], 1
+    while keys[i + run] == key do run = run + 1 end
+    if (left[key] or 0) < run then return nil end
+    left[key] = left[key] - run; i = i + run
+    out[#out + 1] = symbol[key] .. (left[key] > 0 and run or "")
+  end
+  return table.concat(out)
+end
+-- classID, { [talent key] = rank }, the points in their order (or nil) -> our string
+function TC.Encode(classID, ranks, keys)
   local data = TC.Trees(classID)
   if not data then return nil end
   local out, sums = {}, {}
@@ -495,7 +562,8 @@ function TC.Encode(classID, ranks)
     for k, t in ipairs(data[i]) do local r = ranks[t.key] or 0; d[k] = tostring(r); n = n + r end
     out[i] = (table.concat(d):gsub("0+$", "")); sums[i] = n
   end
-  return string.format("OFA1:%s:%d/%d/%d:%s", FLT.TALENT_DATA[classID].token, sums[1], sums[2], sums[3], table.concat(out, "-"))
+  local order = keys and TC.OrderCode(classID, ranks, keys)
+  return string.format("OFA1:%s:%d/%d/%d:%s", FLT.TALENT_DATA[classID].token, sums[1], sums[2], sums[3], table.concat(out, "-")) .. (order and "-" .. order .. "-1" or "")
 end
 -- the tree digit strings -> { [talent key] = rank }
 function TC.Ranks(classID, trees)
@@ -597,7 +665,7 @@ function FLT:CreateTalentPlannerPanel(parent)
   local summary={}
   local currentConfig,currentSpec
   local currentMeta,currentPrereqs={},{}
-  local stateIsValid -- forward (Import uses it)
+  local stateIsValid,legalOrder -- forward (Import uses them)
   local treeOffset={0,0,0}
 
   local function gridLeft(treeIndex,col)
@@ -649,39 +717,118 @@ function FLT:CreateTalentPlannerPanel(parent)
     end
   end
 
-  -- Presets: 1 / 2, Save Preset, Reset (both with a confirmation)
-  local activePreset={} -- classID -> 1|2 (starts at 1 every session)
+  -- Presets: a drop-down with all of them and "New preset" / "Rename" / "Delete" (6.24.0, user 29.12.2026: two fixed ones were not
+  -- enough), Save preset and Reset preset below it as list entries (both with a confirmation)
+  local activePreset={} -- classID -> index (starts at 1 every session)
   local function presetIndex() return activePreset[selectedClass] or 1 end
+  local function openPreset() return presetsFor(selectedClass)[presetIndex()] end
   cy=UI.NavSeparator(rail,cy)
-  -- the two presets as two buttons in one row (like a switch), the actions below as list entries
-  local presetButtons={}
-  for i=1,2 do
-    local b=UI.GoldButton(rail,string.format(L["Preset %d"],i),75,24,nil,12); b:SetPoint("TOPLEFT",UI.NAV.entryX+(i-1)*81,cy-1); presetButtons[i]=b
-    if b:GetWidth()>75 then -- a longer name (beta42): a smaller font, both buttons still side by side
-      local fs=b._label; local font,_,flags=fs:GetFont(); if font then fs:SetFont(font,10,flags) end
-      b:SetWidth(75)
-    end
-    b:SetScript("OnClick",function()
-      activePreset[selectedClass]=i
-      copyInto(stateFor(selectedClass),presetsFor(selectedClass)[i])
-      panel:RefreshTalentPlanner()
-    end)
+  local presetButton=UI.GoldButton(rail,"",UI.NAV.entryW,24,nil,12); presetButton:SetPoint("TOPLEFT",UI.NAV.entryX,cy-1)
+  presetButton._label:SetWidth(UI.NAV.entryW-34); if presetButton._label.SetWordWrap then presetButton._label:SetWordWrap(false) end
+  do
+    local ar=presetButton:CreateTexture(nil,"OVERLAY"); ar:SetSize(14,14); ar:SetPoint("RIGHT",-6,0); FLT.SetTex(ar,ASSET_ROOT.."chevron"); ar:SetTexCoord(0,0.5,0,1)
+    UI.NewMark(presetButton,string.format(L["New in OneForAll %s."],"6.24.0")):SetPoint("RIGHT",presetButton,"TOPRIGHT",2,-1)
   end
+  local function choosePreset(i)
+    activePreset[selectedClass]=i
+    copyInto(stateFor(selectedClass),presetsFor(selectedClass)[i])
+    panel:RefreshTalentPlanner()
+  end
+  -- before the shown talents are replaced: ask when they are not saved (user 29.12.2026); an answer that comes after another preset
+  -- was opened does nothing
+  local function leavePreset(classID,go)
+    local function open() return presetsFor(classID)[activePreset[classID] or 1] end
+    local p=open()
+    if samePlan(stateFor(classID),p) then return go() end
+    UI.Confirm(string.format(L["%s%s|r has unsaved changes. They are lost when you open another preset."],FLT.SkinHex("ffd200"),presetName(p)),function() if open()==p then go() end end,L["Discard"],nil,
+      L["Save"],function() if open()~=p then return end; copyInto(p,stateFor(classID)); if FLT.TalentGuide then FLT.TalentGuide.Refresh() end; go() end)
+  end
+  local function presetsChanged() if FLT.TalentGuide then FLT.TalentGuide.Refresh() end end
+  -- a name as it is saved: no colour codes, nil when empty or the default; a taken one gets a number
+  local function cleanName(list,text,own)
+    local name=tostring(text or ""):gsub("|",""):match("^%s*(.-)%s*$")
+    local default=string.format(L["Preset %d"],own.id)
+    if name=="" then name=default end
+    local try,n=name,1
+    local function taken(t) for _,p in ipairs(list) do if p~=own and presetName(p)==t then return true end end end
+    while taken(try) do n=n+1; try=name.." "..n end
+    return try~=default and try or nil
+  end
+  local function newPreset()
+    local classID,list=selectedClass,presetsFor(selectedClass)
+    local id=(list.last or #list)+1
+    local function add(text,copy)
+      if #list>=MAX_PRESETS then return end
+      local id=(list.last or #list)+1
+      local p={ranks={},entries={},id=id}
+      p.name=cleanName(list,text,p)
+      if copy then copyInto(p,stateFor(classID)) end
+      list[#list+1]=p; list.last=id
+      selectedClass=classID; choosePreset(#list)
+    end
+    UI.AskText(L["New preset"],string.format(L["Start with the talents shown for %s, or with an empty tree?"],className(classByID(classID))),{
+      input=string.format(L["Preset %d"],id), okLabel=L["Shown talents"], altLabel=L["Empty"],
+      onOK=function(text) add(text,true) end, onAlt=function(text) leavePreset(classID,function() add(text,false) end) end })
+  end
+  local function renamePreset()
+    local list,p=presetsFor(selectedClass),openPreset()
+    UI.AskText(L["Rename preset"],string.format(L["New name for the preset \"%s\"."],presetName(p)),{ input=presetName(p), okLabel=L["Rename"],
+      onOK=function(text) p.name=cleanName(list,text,p); panel:RefreshTalentPlanner(); presetsChanged() end })
+  end
+  local function deletePreset()
+    local classID,list,p=selectedClass,presetsFor(selectedClass),openPreset()
+    UI.Confirm(string.format(L["Delete the preset %s%s|r for %s?"],FLT.SkinHex("ffd200"),presetName(p),className(classByID(classID))),function()
+      for i,q in ipairs(list) do
+        if q==p and #list>1 then
+          local open=activePreset[classID] or 1
+          table.remove(list,i)
+          if i==open then selectedClass=classID; choosePreset(math.max(1,i-1))
+          else if i<open then activePreset[classID]=open-1 end; panel:RefreshTalentPlanner() end -- (another one was opened meanwhile)
+          presetsChanged(); return
+        end
+      end
+    end,L["Delete"])
+  end
+  presetButton:SetScript("OnClick",function(self)
+    local list=presetsFor(selectedClass); local opts={}
+    for i,p in ipairs(list) do opts[i]={key=i,label=presetName(p)} end
+    opts[#opts+1]={header=true,label=L["Presets"]}
+    if #list<MAX_PRESETS then opts[#opts+1]={key="new",label=L["New preset"]} end
+    opts[#opts+1]={key="rename",label=L["Rename preset"]}
+    if #list>1 then opts[#opts+1]={key="delete",label=L["Delete preset"]} end
+    UI.OpenDropDown(self,opts,presetIndex(),function(k)
+      if k=="new" then newPreset() elseif k=="rename" then renamePreset() elseif k=="delete" then deletePreset() elseif k then
+        local classID,p=selectedClass,list[k]
+        leavePreset(classID,function()
+          selectedClass=classID
+          for i,q in ipairs(list) do if q==p then choosePreset(i) end end
+        end)
+      end
+    end)
+  end)
+  presetButton:SetScript("OnEnter",function(self)
+    GameTooltip:SetOwner(self,"ANCHOR_RIGHT"); GameTooltip:AddLine(presetName(openPreset()),1,0.82,0)
+    GameTooltip:AddLine(L["Your presets for this class: choose, create, rename or delete one."],1,1,1,true)
+    GameTooltip:AddLine(L["The game's talent window (N) can mark the next talent of a preset: switch on \"Next talent in the talent window\" in Quality of Life."],0.7,0.7,0.7,true); GameTooltip:Show()
+  end)
+  presetButton:SetScript("OnLeave",function() GameTooltip:Hide() end)
   cy=cy-UI.NAV.step
   local unsaved=FLT.NewFS(rail, nil,"OVERLAY","GameFontDisableSmall"); unsaved:SetWidth(200); unsaved:SetJustifyH("LEFT")
   local save; save,cy=UI.NavEntry(rail,cy,L["Save preset"],"Interface\\Icons\\INV_Scroll_03") save._noSearch=true
   save:SetScript("OnClick",function()
-    local i=presetIndex(); local class=classByID(selectedClass)
-    UI.Confirm(string.format(L["Save the current talents as %sPreset %d|r for %s?\nThe saved preset is replaced."],FLT.SkinHex("ffd200"),i,className(class)),function()
-      copyInto(presetsFor(selectedClass)[i],stateFor(selectedClass)); panel:RefreshTalentPlanner()
+    local classID,p=selectedClass,openPreset()
+    local now={ranks={},entries={}}; copyInto(now,stateFor(classID)) -- what is shown at the click, not at the answer
+    UI.Confirm(string.format(L["Save the current talents as %s%s|r for %s?\nThe saved preset is replaced."],FLT.SkinHex("ffd200"),presetName(p),className(classByID(classID))),function()
+      copyInto(p,now); panel:RefreshTalentPlanner(); presetsChanged()
     end,L["Save"])
   end)
   local reset; reset,cy=UI.NavEntry(rail,cy,L["Reset preset"],"Interface\\Icons\\INV_Misc_PocketWatch_01") reset._noSearch=true
   reset:SetScript("OnClick",function()
-    local i=presetIndex(); local class=classByID(selectedClass)
-    UI.Confirm(string.format(L["Reset %sPreset %d|r for %s?\nAll talent points of this preset are removed."],FLT.SkinHex("ffd200"),i,className(class)),function()
-      local st=stateFor(selectedClass); wipe(st.ranks); wipe(st.entries); if st.order then wipe(st.order) end
-      copyInto(presetsFor(selectedClass)[i],st); panel:RefreshTalentPlanner()
+    local classID,p=selectedClass,openPreset()
+    UI.Confirm(string.format(L["Reset %s%s|r for %s?\nAll talent points of this preset are removed."],FLT.SkinHex("ffd200"),presetName(p),className(classByID(classID))),function()
+      local none={ranks={},entries={}}; copyInto(p,none)
+      if presetsFor(classID)[activePreset[classID] or 1]==p then copyInto(stateFor(classID),none) end
+      panel:RefreshTalentPlanner(); presetsChanged()
     end,L["Reset"])
   end)
   -- Import / Export (5.7.3, user 27.10.)
@@ -701,12 +848,14 @@ function FLT:CreateTalentPlannerPanel(parent)
   exp:SetScript("OnClick",function()
     local st=stateFor(selectedClass); local ranks={}
     for nodeID,m in pairs(currentMeta) do local r=st.ranks[nodeID] or 0; if r>0 and m.key then ranks[m.key]=r end end
-    local text=TC.Encode(selectedClass,ranks)
+    local keys={}
+    for i,e in ipairs(pointOrder(st)) do keys[i]=currentMeta[e.nodeID] and currentMeta[e.nodeID].key or "?" end
+    local text=TC.Encode(selectedClass,ranks,keys)
     if text then TC.ShowExport(text) end
   end)
   imp:SetScript("OnClick",function()
     TC.ShowImport(function(text)
-      local classID,trees=TC.Parse(text)
+      local classID,trees,code=TC.Parse(text)
       if not classID then return trees end
       selectedClass=classID
       panel:RefreshTalentPlanner() -- the trees of that class, so its talents have node IDs
@@ -721,6 +870,13 @@ function FLT:CreateTalentPlannerPanel(parent)
         new.ranks[m.id]=r; new.entries[m.id]=m.entryID
       end
       if not stateIsValid(new) then return L["The build skips required points or talents (made for another game version?)."] end
+      -- the point order of the link, placed point by point like clicks; an order the trees do not allow is left out, the
+      -- build itself is still imported
+      local keys=TC.Order(classID,trees,code)
+      if keys then
+        for i,key in ipairs(keys) do keys[i]=byKey[key].id end
+        new.order=legalOrder(keys)
+      end
       copyInto(st,new)
       panel:RefreshTalentPlanner()
       local class=classByID(classID)
@@ -729,9 +885,9 @@ function FLT:CreateTalentPlannerPanel(parent)
   end)
   local fillOrder -- the point order strip under the trees (below, with the footer)
   local function updatePresetButtons()
-    local i=presetIndex()
-    for k,b in ipairs(presetButtons) do b:SetActive(k==i) end
-    local dirty=not samePlan(stateFor(selectedClass),presetsFor(selectedClass)[i])
+    local p=openPreset()
+    presetButton:SetLabel(presetName(p)); presetButton:SetWidth(UI.NAV.entryW)
+    local dirty=not samePlan(stateFor(selectedClass),p)
     unsaved:SetText(dirty and ("|cffff9933"..L["Unsaved changes"].."|r") or "")
   end
   -- first look at a class this session: show its preset 1
@@ -916,6 +1072,21 @@ function FLT:CreateTalentPlannerPanel(parent)
     return true
   end
 
+  -- a point order in which every point is allowed when it comes: one that comes too early waits until its row and arrow are open.
+  -- nil when some points can never be placed (a part of the plan has no order)
+  function legalOrder(order)
+    local sim,out,rest={ranks={}},{},{}
+    for i,nodeID in ipairs(order) do rest[i]=nodeID end
+    while #rest>0 do
+      local at
+      for i,nodeID in ipairs(rest) do if requirementsMet(currentMeta[nodeID],sim) then at=i; break end end
+      if not at then return nil end
+      local nodeID=table.remove(rest,at)
+      sim.ranks[nodeID]=(sim.ranks[nodeID] or 0)+1; out[#out+1]=nodeID
+    end
+    return out
+  end
+
   function stateIsValid(st, treeIndex)
     for nodeID,rank in pairs(st.ranks) do
       local m=currentMeta[nodeID]
@@ -1021,12 +1192,12 @@ function FLT:CreateTalentPlannerPanel(parent)
 
     local groups,all=collectNodes(configID)
     local currentNodes={}
-    for _,n in ipairs(all) do currentNodes[n.id]=n end
+    for _,n in ipairs(all) do currentNodes[n.id]=n; gone[n.id]=nil end
     -- Saved plans may reference nodes that no longer exist after a client
     -- update; drop them so point totals stay correct.
     if #all>0 then
       for nodeID in pairs(st.ranks) do
-        if not currentNodes[nodeID] then st.ranks[nodeID]=nil; st.entries[nodeID]=nil end
+        if not currentNodes[nodeID] then gone[nodeID]=true; st.ranks[nodeID]=nil; st.entries[nodeID]=nil end
       end
     end
     local placed,unmatched=referenceLayout(configID,all,selectedClass,st)
@@ -1098,6 +1269,7 @@ function FLT:CreateTalentPlannerPanel(parent)
             return
           end
           for i=#(pstate.order or {}),1,-1 do if pstate.order[i]==nodeID then table.remove(pstate.order,i); break end end
+          pstate.order=legalOrder(pstate.order or {}) or pstate.order -- (what came after it may have needed this point)
         end
         panel:RefreshTalentPlanner() -- re-applies the preview loadout
       end)
@@ -1165,12 +1337,7 @@ function FLT:CreateTalentPlannerPanel(parent)
     updatePresetButtons()
     if fillOrder then fillOrder() end
   end
-  panel:SetScript("OnShow",function()
-    ensureLoaded()
-    layoutHeaderStats()
-    refreshPreview()
-    updatePresetButtons()
-  end)
+  panel:SetScript("OnShow",panel.RefreshTalentPlanner) -- (6.24.0: the point order was missing until a preset was clicked)
   panel:SetScript("OnSizeChanged",function()
     layoutHeaderStats()
   end)

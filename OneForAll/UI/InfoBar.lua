@@ -261,6 +261,49 @@ add({ key = "location", label = N"Location", icon = "Interface\\Icons\\INV_Misc_
   secureClick = "QuestLogMicroButton", -- Forever has no WorldMapMicroButton (user 09.11.)
   click = function() if not inCombat() and ToggleWorldMap then call(ToggleWorldMap) end end })
 
+-- The biomes of the place you are in (6.24.0, user 30.12.2026, Discord frostyjack): some items are stronger in them. The areas are the
+-- client's own lists (Data/Biomes.lua); the names come from the game, so it works in every client language. A zone can have several.
+local BIOME_COLOR = { Forest = "7fd36a", Swamp = "9bb35a", Desert = "f0c95a", Wasteland = "c9a27a", Mountainous = "c2b8a8", Snowy = "a9dcff",
+  Haunted = "b79cff", Cavernous = "9aa7b5", City = "ffd98a" }
+local biomeZones, biomeSubs -- [zone name] / [zone name .. ">" .. subzone name] = { [index in FLT.BIOMES] = true }
+local function biomeNames()
+  if biomeZones then return end
+  local info = C_Map and C_Map.GetAreaInfo
+  if not info then return end
+  biomeZones, biomeSubs = {}, {}
+  local function put(t, k, i) t[k] = t[k] or {}; t[k][i] = true end
+  for i, b in ipairs(FLT.BIOMES or {}) do
+    for _, id in ipairs(b.zones) do local n = call(info, id); if n and n ~= "" then put(biomeZones, n, i) end end
+    for id, zone in pairs(b.subs) do local n, z = call(info, id), call(info, zone); if n and z then put(biomeSubs, z .. ">" .. n, i) end end
+  end
+end
+-- -> list of entries of FLT.BIOMES, in their order
+function FLT.BiomesHere()
+  biomeNames()
+  local out = {}
+  if not biomeZones then return out end
+  local zone = FLT.Str(call(GetRealZoneText))
+  local id = IsInInstance and IsInInstance() and FLT.BIOME_MAPS and FLT.BIOME_MAPS[select(8, GetInstanceInfo()) or 0]
+  if id then zone = call(C_Map.GetAreaInfo, id) elseif not biomeZones[zone or ""] then zone = FLT.Str(call(GetZoneText)) end
+  if not zone then return out end
+  local a, s = biomeZones[zone], biomeSubs[zone .. ">" .. (FLT.Str(call(GetSubZoneText)) or "")]
+  for i, b in ipairs(FLT.BIOMES or {}) do if (a and a[i]) or (s and s[i]) then out[#out + 1] = b end end
+  return out
+end
+add({ key = "biome", label = N"Biome", new = "6.24.0", icon = "Interface\\Icons\\INV_Misc_Herb_07", noIcon = true, -- (user 30.12.2026)
+  events = { "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD" },
+  text = function()
+    local t = {}
+    for i, b in ipairs(FLT.BiomesHere()) do t[i] = "|cff" .. (BIOME_COLOR[b[1]] or "ffffff") .. L[b[1]] .. "|r" end
+    return #t > 0 and table.concat(t, ", ") or grey(L["No biome"])
+  end,
+  tip = function(tt)
+    local list = FLT.BiomesHere()
+    for _, b in ipairs(list) do tt:AddLine("|cff" .. (BIOME_COLOR[b[1]] or "ffffff") .. L[b[2]] .. "|r") end
+    if #list == 0 then tt:AddLine(L["No biome"], 1, 1, 1) end
+    tt:AddLine(L["Some items are stronger in certain biomes - their tooltip names them."], 0.7, 0.7, 0.7, true)
+  end })
+
 -- (6.2.2-beta12: the professions element is gone - user 08.11.: "den alten profession raus schmeissen"; the Professions
 -- tab is in "Addon tabs")
 
@@ -811,7 +854,7 @@ add({ key = "reals", label = N"Tarnished Undermine Reals", icon = "Interface\\Ic
   end })
 
 -- 6.23.0-beta12 (user 28.12.2026: "den quest-item remover auch als option in die info-bar ... immer mal zwischendurch hinklicken")
-add({ key = "questitems", label = N"Leftover quest items", icon = "Interface\\Icons\\INV_Misc_Note_01", new = "6.23.0", events = { "BAG_UPDATE_DELAYED", "QUEST_TURNED_IN", "QUEST_REMOVED", "QUEST_ACCEPTED" },
+add({ key = "questitems", label = N"Leftover quest items", icon = "Interface\\Icons\\INV_Misc_Note_01", events = { "BAG_UPDATE_DELAYED", "QUEST_TURNED_IN", "QUEST_REMOVED", "QUEST_ACCEPTED" },
   text = function()
     local Q, n = FLT.QoL, 0
     if not (Q and Q.LeftoverQuestItems) then return grey("-") end

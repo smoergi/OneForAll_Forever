@@ -55,7 +55,14 @@ function FLT.OnMapHidden(fn) mapOff[#mapOff + 1] = fn; mapWatchStart() end
 function FLT.MapWatchMode() return mapWatch end -- "hook" / "poll" / nil (tests)
 -- the map switched to another zone from our code: C_Map.OpenWorldMap lets the game do it in its own code (no taint; a plain
 -- SetMapID from addon code tainted the map with the Gamepad UI) - not in combat (the callers check)
+-- (measured by the user 31.12.2026: issecurevariable(WorldMapFrame, "mapID") is true after it, false after C_Timer.After(0, <Blizzard function>))
 function FLT.SwitchMap(mapID)
   if C_Map and C_Map.OpenWorldMap and pcall(C_Map.OpenWorldMap, mapID) then return true end
   if WorldMapFrame and WorldMapFrame.SetMapID then return (pcall(WorldMapFrame.SetMapID, WorldMapFrame, mapID)) end
+end
+-- the player's own "World map" buttons and key: opened through the game's code too; closing, combat and older clients as before
+function FLT.ToggleMap()
+  local M = WorldMapFrame
+  if M and not M:IsShown() and not (InCombatLockdown and InCombatLockdown()) and C_Map and C_Map.OpenWorldMap and pcall(C_Map.OpenWorldMap) then return end
+  if ToggleWorldMap then ToggleWorldMap() elseif M then M:Show() end
 end

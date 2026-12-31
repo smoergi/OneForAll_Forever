@@ -45,12 +45,12 @@ local function question() -- "ours", "other" (another question of the addon is o
   if not (type(f) == "table" and f:IsShown()) then return nil end
   return asked and f.text:GetText() == asked and "ours" or "other"
 end
-local function busy()
+function GS.Busy()
   return (InCombatLockdown and InCombatLockdown()) or (UnitIsDeadOrGhost and UnitIsDeadOrGhost("player")) or (GetCursorInfo and GetCursorInfo())
     or (SpellIsTargeting and SpellIsTargeting()) -- (Disenchant, a stone ... waiting for its item: moving gear could be its target)
-    or (UnitCastingInfo and UnitCastingInfo("player")) or (UnitChannelInfo and UnitChannelInfo("player"))
-    or (FLT.Who and FLT.Who.Data and FLT.Who.Data()) or false
+    or (UnitCastingInfo and UnitCastingInfo("player")) or (UnitChannelInfo and UnitChannelInfo("player")) or false
 end
+local function busy() return GS.Busy() or (FLT.Who and FLT.Who.Data and FLT.Who.Data()) or false end
 local function later(sec, fn) C_Timer.After(sec, function() FLT.SafeCall("GearSwitch", fn) end) end
 
 -- kind = "spec" / "place": what the question (or a switch that waits) is about; before(): what is noted right before the set goes on
@@ -178,27 +178,33 @@ ev:SetScript("OnEvent", function(_, event)
 end)
 
 -- the window: one row per rule ----------------------------------------------------------------------------------------------------------
-local win
-local function build()
-  win = CreateFrame("Frame", "OneForAllGearSwitch", UIParent); win._ofaNoBG = true
+-- a small window with a title, also for UI/RidingGear.lua -> the frame, text(y, s) = a small grey text over its whole width
+function GS.Window(name, title, w, h)
+  local win = CreateFrame("Frame", name, UIParent); win._ofaNoBG = true
   UI.FramedPanel(win)
   for _, t in ipairs(UI.OrnateFrame(win, win, 16, 3, "OVERLAY", 4) or {}) do t:SetVertexColor(FLT.SkinC(1, 1, 1, 1)) end
-  win:SetSize(540, 330); win:SetPoint("CENTER"); win:SetFrameStrata("DIALOG"); win:SetToplevel(true); win:EnableMouse(true); win:SetClampedToScreen(true)
+  win:SetSize(w, h); win:SetPoint("CENTER"); win:SetFrameStrata("DIALOG"); win:SetToplevel(true); win:EnableMouse(true); win:SetClampedToScreen(true)
   win:SetMovable(true); win:RegisterForDrag("LeftButton")
   win:SetScript("OnDragStart", function(self) self:StartMoving() end)
   win:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
   win:SetScript("OnHide", function() UI.CloseDropDown() end)
   win:Hide()
-  if UISpecialFrames then table.insert(UISpecialFrames, "OneForAllGearSwitch") end -- Escape closes it
-  local head = FLT.NewFS(win, nil, "OVERLAY", "GameFontNormalLarge"); head:SetPoint("TOPLEFT", 16, -12); head:SetText(L["Gear Sets"] .. " - " .. L["Auto switch"])
+  if UISpecialFrames then table.insert(UISpecialFrames, name) end -- Escape closes it
+  local head = FLT.NewFS(win, nil, "OVERLAY", "GameFontNormalLarge"); head:SetPoint("TOPLEFT", 16, -12); head:SetText(L["Gear Sets"] .. " - " .. title)
   UI.CloseButton(win, function() win:Hide() end):SetPoint("TOPRIGHT", -8, -8)
   local line = win:CreateTexture(nil, "ARTWORK"); line:SetColorTexture(0.50, 0.38, 0.19, 0.55); line:SetHeight(1)
   line:SetPoint("TOPLEFT", 16, -38); line:SetPoint("TOPRIGHT", -16, -38)
   local function text(y, s)
-    local t = FLT.NewFS(win, nil, "OVERLAY", "GameFontHighlightSmall"); t:SetWidth(508); t:SetJustifyH("LEFT"); t:SetWordWrap(true)
+    local t = FLT.NewFS(win, nil, "OVERLAY", "GameFontHighlightSmall"); t:SetWidth(w - 32); t:SetJustifyH("LEFT"); t:SetWordWrap(true)
     t:SetTextColor(FLT.TextC(0.75, 0.73, 0.68)); t:SetText(s); t:SetPoint("TOPLEFT", 16, y)
     return t
   end
+  return win, text
+end
+local win
+local function build()
+  local text
+  win, text = GS.Window("OneForAllGearSwitch", L["Auto switch"], 540, 330)
   text(-46, L["Pick a gear set for each row. \"Ask\" shows a question first, \"Automatic\" puts the set on right away."])
   text(-272, L["When you leave the place, the set you wore before comes back. Nothing is switched in combat: it waits until the fight is over."])
   win.rows = {}

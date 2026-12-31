@@ -334,11 +334,14 @@ local function chatHistoryBox(eb)
     if m == nil then m = true end
     eb.ofaArrow = m
     eb:HookScript("OnTextChanged", function(self, user)
-      local t = self:GetText()
+      -- (6.24.0-beta9, Discord dopeone 29.12.2026: in a dungeon the text can be a secret value - then nothing is remembered)
+      local raw = self:GetText()
+      local t = FLT.Str(raw)
       if t and t:find("%S") then
         self.ofaTyped, self.ofaType = t, self:GetAttribute("chatType")
-        self.ofaTell, self.ofaChan = self:GetAttribute("tellTarget"), self:GetAttribute("channelTarget")
-      elseif user then self.ofaTyped = nil end -- emptied by hand: nothing to remember
+        self.ofaTell, self.ofaChan = FLT.Str(self:GetAttribute("tellTarget")), self:GetAttribute("channelTarget")
+        if not self.ofaTell and (self.ofaType == "WHISPER" or self.ofaType == "BN_WHISPER") then self.ofaTyped = nil end -- (to whom is hidden)
+      elseif user or (raw and not t) then self.ofaTyped = nil end -- emptied by hand: nothing to remember
     end)
     eb:HookScript("OnEnterPressed", function(self) if QoL.Get("chatHistory") then histPush(self) end; self.ofaTyped = nil; histPos = 0 end)
     eb:HookScript("OnEscapePressed", function(self) self.ofaTyped = nil; histPos = 0 end)
@@ -353,9 +356,11 @@ end
 local function setupChatHistory()
   for i = 1, (tonumber(NUM_CHAT_WINDOWS) or 10) + 10 do chatHistoryBox(_G["ChatFrame" .. i .. "EditBox"]) end
   -- whisper windows get their own box later: set it up when it opens
-  if not QoL._histHook and QoL.Get("chatHistory") and type(ChatEdit_ActivateChat) == "function" then
+  -- (the game calls ChatFrameUtil.ActivateChat; ChatEdit_ActivateChat is only its old name, a hook there never runs)
+  if not QoL._histHook and QoL.Get("chatHistory") then
     QoL._histHook = true
-    hooksecurefunc("ChatEdit_ActivateChat", chatHistoryBox)
+    if type(ChatFrameUtil) == "table" and ChatFrameUtil.ActivateChat then hooksecurefunc(ChatFrameUtil, "ActivateChat", chatHistoryBox)
+    elseif type(ChatEdit_ActivateChat) == "function" then hooksecurefunc("ChatEdit_ActivateChat", chatHistoryBox) end
   end
 end
 -- /ofa chathistory: what the chat history sees (for bug reports)
@@ -363,7 +368,7 @@ function QoL.ChatHistoryInfo()
   local eb = _G.ChatFrame1EditBox
   msg(string.format("Message history: %s, %d saved, box hooked: %s, Alt arrow mode: %s, ActivateChat: %s",
     QoL.Get("chatHistory") and "on" or "off", #chatHist, tostring(eb and eb.ofaHist or false),
-    tostring(eb and eb.GetAltArrowKeyMode and eb:GetAltArrowKeyMode()), type(ChatEdit_ActivateChat)))
+    tostring(eb and eb.GetAltArrowKeyMode and eb:GetAltArrowKeyMode()), type(type(ChatFrameUtil) == "table" and ChatFrameUtil.ActivateChat or ChatEdit_ActivateChat)))
 end
 
 -- used by the other parts

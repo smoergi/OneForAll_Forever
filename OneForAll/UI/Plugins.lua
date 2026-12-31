@@ -195,19 +195,40 @@ end
 --   WISHLIST_CHANGED(itemID, onList)      UI/GearPlanner.lua FLT.ToggleWishlist
 --   PANEL_OPENED(tab) / PANEL_CLOSED(tab) UI/MainFrame.lua tellTab: the tab the player sees (GetTabs names)
 --   BOOK_ALERT_SHOWN(name, zone, x, y)    Proximity.lua: the "Library Book nearby" popup
-local EVENTS = { WISHLIST_CHANGED = true, PANEL_OPENED = true, PANEL_CLOSED = true, BOOK_ALERT_SHOWN = true }
+-- since 6.24.0 (user 31.12.2026, #api-request), without values and gathered (FLT.TellSoon):
+--   CRAFTING_LIST_CHANGED                 UI/CraftList.lua changed()
+--   GEAR_SPEC_CHANGED                     UI/GearValue.lua: spec, profile, weights, talents, level, Pawn
+--   UPGRADES_CHANGED                      UI/GearValue.lua, UI/GearMarks.lua: the arrows may be others now
+local EVENTS = { WISHLIST_CHANGED = true, PANEL_OPENED = true, PANEL_CLOSED = true, BOOK_ALERT_SHOWN = true,
+  CRAFTING_LIST_CHANGED = true, GEAR_SPEC_CHANGED = true, UPGRADES_CHANGED = true }
 local listeners = {}
+local soon, SIG, sigs = {}, {}, {} -- SIG[event]() -> what the event is about as a text; sigs: the last one told
 function API.On(event, fn)
-  if not EVENTS[event] then return false, "event: WISHLIST_CHANGED, PANEL_OPENED, PANEL_CLOSED or BOOK_ALERT_SHOWN" end
+  if not EVENTS[event] then return false, "event: one of the events in API.md" end
   if type(fn) ~= "function" then return false, "fn: a function" end
   local t = listeners[event]; if not t then t = {}; listeners[event] = t end
   t[#t + 1] = fn
+  if event == "CRAFTING_LIST_CHANGED" and not sigs[event] then sigs[event] = SIG[event]() end
   return true
 end
 function FLT.Tell(event, ...)
   local t = listeners[event]
   if not t then return end
   for i = 1, #t do fenced(t[i], ...) end
+end
+-- several changes at once = one message 0.2 s later, and only when what it is about really changed (SIG)
+function FLT.TellSoon(event)
+  if not listeners[event] or soon[event] or not (C_Timer and C_Timer.After) then return end
+  soon[event] = true
+  C_Timer.After(0.2, function()
+    soon[event] = nil
+    if SIG[event] then
+      local s = SIG[event]()
+      if s == sigs[event] then return end
+      sigs[event] = s
+    end
+    FLT.Tell(event)
+  end)
 end
 
 -- an element for the info bar (the player ticks it under "Other addons"); true, or false and why
@@ -235,7 +256,8 @@ end
 -- Read-only data (beta7, user 05.12.2026, Jay's guild addon: who wants an item as BiS, who can craft what): the BiS lists
 -- (Data/BisLists.lua) and the recipe database (Data/Professions/*.lua). Every call hands out a FRESH COPY with the field names
 -- promised in API.md - never our own tables, never our short field names; nothing personal (known recipes, alts, gold, wishlists)
--- is public. Our files may be rebuilt freely as long as these functions keep their answers. Indexes are built on first use.
+-- is public, except what the player set up here for this character or account: his Crafting List, his Gear Planner spec and whether an item
+-- is an upgrade or in a gear set (6.24.0, user 31.12.2026). Our files may be rebuilt freely as long as these functions keep their answers. Indexes are built on first use.
 local function listOf(class, spec, list)
   local c = type(class) == "string" and FLT.BIS_LISTS and FLT.BIS_LISTS[class:upper()]
   local s = c and type(spec) == "string" and c[spec]
@@ -348,6 +370,118 @@ function API.GetReagentSources(itemID)
   out.dropCount = s.dn or #out.drops
   for i, z in ipairs(s.oz or {}) do out.spots[i] = { mapID = z[1], x = z[2], y = z[3], instance = z[5] } end
   return out
+end
+
+-- 6.24.0 (user 31.12.2026: "bitte nur die Ja aufnehmen"; #api-request) ---------------------------------------------------------------
+-- where the recipe ITEM of a recipe comes from (m4as): vendors with their side, quests, and which other ways exist; nil = unknown recipe
+function API.GetRecipeSources(spellID)
+  if not API.GetRecipe(spellID) then return nil end
+  local r = bySpell[tonumber(spellID)][2]
+  local s = r.src or {}
+  local out = { recipeItemID = r.ri, vendors = {}, quests = {}, dropCount = s.dn or (s.d and #s.d) or 0, worldDrop = s.wd and true or false,
+    object = s.o and true or false, fishing = s.fish and true or false, container = type(s.ci) == "string" and s.ci or nil,
+    craftedWith = s.mk and s.mk[1] or nil, favor = r.fav and true or false, trainer = (s.t or not (r.ri or r.start)) and true or false,
+    reputation = r.ri and FLT.RECIPE_REP and FLT.RECIPE_REP[r.ri] and true or false }
+  for i, v in ipairs(s.v or {}) do
+    out.vendors[i] = { npcID = v[1], name = v[2], zone = v[3], mapID = v[4], x = v[5], y = v[6],
+      side = v.fac == "A" and "Alliance" or v.fac == "H" and "Horde" or nil }
+  end
+  for i, q in ipairs(s.qs or {}) do out.quests[i] = { questID = q[1], name = q[2] } end
+  return out
+end
+-- the player's Crafting List (wolf.prints): count = items, crafts = how often to make it; also smelting (profession "Mining")
+function API.GetCraftingList()
+  local CL, out = FLT.CraftList, {}
+  for _, e in ipairs(type(OneForAllDB) == "table" and type(OneForAllDB.craftList) == "table" and OneForAllDB.craftList or {}) do
+    local x = CL and CL.Recipe and CL.Recipe(e.s)
+    if x then
+      local t = recipe(x.prof, x.r)
+      out[#out + 1] = { spellID = e.s, profession = x.prof, name = t.name, itemID = t.itemID, count = e.n, crafts = math.ceil(e.n / t.count), reagents = t.reagents }
+    end
+  end
+  return out
+end
+SIG.CRAFTING_LIST_CHANGED = function()
+  local t = {}
+  for i, e in ipairs(API.GetCraftingList()) do t[i] = e.spellID .. ":" .. e.count end
+  return table.concat(t, ",")
+end
+-- the spec and weights the Gear Value works with (wolf.prints); nil while the Gear Planner plans for another character. Our short stat
+-- names stay inside: STATS is the promise of API.md
+local STATS = { str = "strength", agi = "agility", sta = "stamina", int = "intellect", spi = "spirit", ap = "attackPower", rap = "rangedAttackPower",
+  fap = "feralAttackPower", dpsmelee = "mainHandDPS", dpsoh = "offHandDPS", speed = "mainHandSpeed", speedoh = "offHandSpeed", dps = "rangedDPS",
+  wskill = "weaponSkill", hit = "hit", crit = "crit", haste = "haste", exp = "expertise", spen = "spellPenetration", sp = "spellPower",
+  heal = "healing", mp5 = "manaPer5", armor = "armor", def = "defense", dodge = "dodge", parry = "parry", block = "block", bv = "blockValue",
+  fire = "fireDamage", frost = "frostDamage", shadow = "shadowDamage", arcane = "arcaneDamage", nature = "natureDamage", holy = "holyDamage",
+  hp = "health", hp5 = "healthPer5", mana = "mana" }
+-- before the login the game does not know gear and talents: asking then would leave wrong values in the Gear Value's caches
+local ready = false
+do
+  local f = CreateFrame("Frame"); f:RegisterEvent("PLAYER_LOGIN")
+  f:SetScript("OnEvent", function(self)
+    self:UnregisterAllEvents()
+    C_Timer.After(1, function() ready = true; FLT.TellSoon("GEAR_SPEC_CHANGED"); FLT.TellSoon("UPGRADES_CHANGED") end)
+  end)
+  FLT._apiReady = function() ready = true end -- (tests)
+end
+local function planning() return FLT.Who and FLT.Who.Active and FLT.Who.Active() and true or false end
+function API.GetGearSpec()
+  local GV = FLT.GearValue
+  local w = GV and ready and not planning() and GV.Weights and GV.Weights()
+  if not w then return nil end
+  local shown, specs, pick, auto = GV.SpecName(), GV.Specs()
+  local sp = specs[type(pick) == "number" and specs[pick] and pick or auto or 0]
+  local scale = GV.FromPawn() or (shown == "Pawn" and tostring(pick):sub(6)) or nil
+  local out = { class = select(2, UnitClass("player")), spec = sp and sp.name or nil, source = shown == "Custom" and "custom" or scale and "pawn" or "spec",
+    profile = shown == "Custom" and GV.ProfileName() or scale, chosen = pick ~= nil, level = UnitLevel("player"), weights = {} }
+  for k, v in pairs(w) do if STATS[k] and v ~= 0 then out.weights[STATS[k]] = v end end
+  -- (as the Value counts them: a spec with one weapon weight uses it for the main hand and half of it for the off hand)
+  local main = w.dpsmelee or w.dps or 0
+  if main ~= 0 then out.weights.mainHandDPS = main end
+  if (w.dpsoh or main * 0.5) ~= 0 then out.weights.offHandDPS = w.dpsoh or main * 0.5 end
+  return out
+end
+SIG.GEAR_SPEC_CHANGED = function()
+  local g = API.GetGearSpec()
+  if not g then return "" end
+  local t = {}
+  for k, v in pairs(g.weights) do t[#t + 1] = k .. "=" .. v end
+  table.sort(t)
+  return table.concat({ tostring(g.spec), g.source, tostring(g.profile), tostring(g.chosen), g.level, table.concat(t, ",") }, "|")
+end
+-- the bag arrow for an item (zhert_70428): true and its kind, false = none, nil = the game has no data for the item yet
+local KINDS = { [false] = "up", [true] = "lighter", spec = "spec", both = "both", ybot = "lighterBoth" }
+local MARKS = { up = false, lighter = true, spec = "spec", both = "both", lighterBoth = "ybot" }
+function API.IsUpgrade(itemID, itemLink)
+  local GM = FLT.GearMarks
+  if not (GM and GM.On and GM.On()) then return false end
+  itemLink = FLT.Str(itemLink)
+  itemID = tonumber(itemID) or tonumber(itemLink and itemLink:match("item:(%d+)"))
+  if not itemID then return false end
+  local info = C_Item and C_Item.GetItemInfo or GetItemInfo
+  if not (ready and info(itemID)) then return nil end
+  -- (what is worn there must be known too, or the answer would be wrong)
+  local instant = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+  local loc = instant and select(4, instant(itemID))
+  for _, slot in ipairs(loc and FLT.GEAR_LOC_SLOTS and FLT.GEAR_LOC_SLOTS[loc] or {}) do
+    local worn = GetInventoryItemID and GetInventoryItemID("player", slot)
+    if worn and not info(worn) then return nil end
+  end
+  local up, kind = GM.IsUpgrade(itemID, true, itemLink)
+  if not up then return false end
+  return true, KINDS[kind or false]
+end
+-- the picture of a kind: path, and true when it shows two arrows (twice as wide as high); nil for an unknown kind
+function API.GetUpgradeArrow(kind)
+  local m = MARKS[kind]
+  if m == nil or not (FLT.GearMarks and FLT.GearMarks.ArrowFile) then return nil end
+  return UI.ASSET_ROOT .. FLT.GearMarks.ArrowFile(m), kind == "both" or kind == "lighterBoth"
+end
+-- in one of this character's gear sets (the small yellow shield)
+function API.IsInGearSet(itemLink)
+  local GV = FLT.GearValue
+  itemLink = FLT.Str(itemLink)
+  return itemLink and GV and GV.InSet and GV.InSet(itemLink) and true or false
 end
 
 OneForAll_API = API
@@ -573,7 +707,6 @@ local function createPluginsPanel(parent)
   -- 6.23.0-beta10 (user 28.12.2026: "einen hinweis, falls noch nichts installiert ist, dass man plugins im discord finden kann")
   local find = UI.GoldButton(body, L["Find plugins"], 150, 26, nil, 13); find:SetPoint("TOP", sub, "BOTTOM", 0, -18); find:Hide()
   find:SetScript("OnClick", function() FLT:OpenPanel("community") end)
-  UI.NewMark(find, string.format(L["New in OneForAll %s."], "6.23.0")):SetPoint("LEFT", find, "RIGHT", 3, 0)
 
   local entries, shown = {}, nil
   local function show(key)

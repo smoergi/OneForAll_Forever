@@ -318,7 +318,9 @@ end
 -- List ------------------------------------------------------------------------------
 local refresh -- the window, below
 local askedOnce -- CL.AddAsk, below
-local function changed() dirty = true; if #list() == 0 then askedOnce = false end; if refresh then refresh() end end
+local function changed() dirty = true; if #list() == 0 then askedOnce = false end; if refresh then refresh() end
+  if FLT.TellSoon then FLT.TellSoon("CRAFTING_LIST_CHANGED") end -- (public API event, UI/Plugins.lua)
+end
 function CL.Add(prof, spell, n)
   n = math.max(1, math.floor(tonumber(n) or 1))
   for _, e in ipairs(list()) do if e.s == spell then e.n = e.n + n; changed(); return end end

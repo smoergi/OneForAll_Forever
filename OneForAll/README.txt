@@ -74,6 +74,51 @@ and add the file to OneForAll.toc before UI\MainFrame.lua.
 Changelog (newest first)
 ========================
 
+6.24.0 - Riding gear, talent presets and better dungeon runs
+============================================================
+New files: close the game and start it again after the update, a /reload is not enough.
+
+Armory
+- Gear Sets > "Riding gear": pick trinkets, gloves and boots that go on while you are mounted; your own gear comes back when you dismount.
+  It pauses in dungeons, raids and battlegrounds (a switch), never switches in combat and is off until you pick something. Gear Value, Gear
+  Score and your gear sets keep counting the gear under it.
+- Your gear sets show up in Baganator (one group per set with the bag view "Category groups") and in Bagnon (each set as a tab).
+- Gear Planner, enchants: symbols show who can make an enchant (you, your characters, your guild), the names are in the tooltip.
+- Gear Planner, source filter: crafted gear shows only while "Crafted" is ticked.
+- Gear Value: "Health per 5 sec." counts with Pawn's and your own weights; the arrows in the bags follow the switch at once.
+- No more suggestions of the Signet Rings of the Bronze Dragonflight, they need Ahn'Qiraj.
+- New BiS lists from wowtbc.gg.
+
+Talent Trees
+- Up to 20 presets per class in a drop-down: create, rename and delete them. Opening another one asks first when changes are not saved.
+- Importing a talentsforever.com link keeps its point order (thanks to Tallyho Chaps), our own export carries it too.
+- New option "Next talent in the talent window" (Quality of Life > Spells, off by default): the game's talent window (N) marks the talent
+  for your next point, with its points now and its target.
+
+Dungeons & Raids
+- Tracker and History: a run is finished when all real boss fights are won. Bosses the game has no fight for (Arugal's Voidwalker, the
+  arena champions of Blackrock Depths ...) no longer keep it on "Not finished". Runs from before keep their status.
+- More bosses are noticed by their fight, e.g. Arcanic Enigma; Hyjal Summit and Barrow Deeps are found in every client language.
+- Blackmaw Hold: Impaan the Imprisoner is on the map.
+- Loot rolls: the list no longer lies over every other window.
+
+Professions
+- Skill-Up Helper: materials you own no longer lead to a dearer route, and "Recalculate" never picks a dearer one.
+- Profit: recipes only the other faction can buy are left out.
+- Corrected: sources of Superior Defense, Lesser Intellect and Aisarra Nightmeadow's recipes; smelting iron gives points up to 140.
+
+Quality of Life
+- Info bar: new element "Biome" with the biomes of the place you are in (right-click the bar to add it).
+- Hide chat: undocked chat windows are no longer lost, Enter brings a hidden chat back. No more error when you whisper in a dungeon.
+- Quest marks on nameplates sit at the health bar again with the current Platynator.
+- World map: "Map" buttons use the game's own way to open the map, a cause of "blocked from an action" messages in combat.
+
+For addon authors
+- API.md: read the Crafting List, the spec and stat weights, the upgrade arrows and gear sets, and where a recipe comes from; three new
+  events.
+
+Quest data from QuestieDB of 31 December, new supporters on the page "Community and support".
+
 6.23.0 - Gear sets that switch by themselves, leftover quest items, Community and support
 ================================================
 New files: close the game and start it again after the update, a /reload is not enough.

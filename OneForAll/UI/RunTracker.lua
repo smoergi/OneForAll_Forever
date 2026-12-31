@@ -177,10 +177,23 @@ local function close(c)
 end
 -- the run is finished when every boss is dead - the rare ones do not count (they are not there every time; user 23.11.)
 local paintBosses = {} -- RT.Paint's boss list (reused)
+-- A boss without a fight of its own in the client (FLT.DUNGEON_ENCOUNTERS: BRD's arena champions - one of six comes -, Arugal's Voidwalker,
+-- Sergeant Bly ...) is not needed: its kill is only noticed by an XP line, a corpse or loot, and a run of high characters never finished
+-- (6.24.0-beta13, Discord rob5825 31.12.2026). A dungeon without any known fight needs all of them.
+local function fights(d)
+  local has, any = {}, false
+  for _, e in pairs(FLT.DUNGEON_ENCOUNTERS or {}) do
+    if d and e[1] == d.key then
+      any = true; has[e[2]] = true
+      for _, n in ipairs(e.also or {}) do has[n] = true end
+    end
+  end
+  return any and has or nil
+end
 local function allDown(c, d)
-  local any = false
+  local any, has = false, fights(d)
   for _, b in ipairs(d and d.bosses or {}) do
-    if not b.rare and (not FLT.BossForMe or FLT.BossForMe(b)) then any = true; if not RT.Killed(c, b) then return false end end
+    if not b.rare and (not has or has[b.name]) and (not FLT.BossForMe or FLT.BossForMe(b)) then any = true; if not RT.Killed(c, b) then return false end end
   end
   return any
 end
@@ -423,7 +436,7 @@ local function enter(d)
   visitT0 = now()
   -- a finished run only goes on within 10 minutes and with the same group (6.2.17, Discord sleaker 24.11.: Stratholme done,
   -- new group, fresh copy - the copy's ID is a secret value in Forever dungeons, so the old finished run went on)
-  local finishedOld = c and c.done and (now() - (c.t1 or 0) > 600 or not sameGroup(c.mates, mates()))
+  local finishedOld = c and c.done and (now() - (c.tk or c.t1 or 0) > 600 or not sameGroup(c.mates, mates()))
   visit = nil; wipe(visitKills)
   if finishedOld or not (c and c.key == d.key and (now() - (c.last or 0) < RESUME or c.uid)) then
     if c then close(c) end
@@ -509,10 +522,12 @@ kill = function(name, npc, late, boss)
     visitKills[b.name] = true
     if RT.active and not RT.testRun then setHere(RT.active) end -- (a boss of this wing dead: here)
     clockOn(c)
-    c.kills[b.name] = RT.Duration(c)
+    -- (a finished run's clock stands: the ones that die afterwards get their own time)
+    c.kills[b.name] = c.done and math.max(0, now() - (c.ts or c.t0 or now())) or RT.Duration(c)
+    c.tk = now()
     -- the group's killing blow on it (PARTY_KILL) came just before and counted as a mob
     if not late and now() - lastPartyKill <= 3 and (c.trash or 0) > 0 then c.trash = c.trash - 1; lastPartyKill = 0 end
-    if allDown(c, d) then c.done = true; c.t1 = now() end
+    if not c.done and allDown(c, d) then c.done = true; c.t1 = now() end -- (a boss not needed, killed later, does not move the end)
     if RT.Paint then RT.Paint() end
     for m in pairs(RT.mapViews or {}) do if m:IsVisible() then m.MarkKills() end end -- the X on the dungeon map
   end
@@ -1675,7 +1690,7 @@ local function tileOrder(bosses, c)
       if i > far then nextB = b; break end
     end
   end
-  return tileBuf, nextB or first
+  return tileBuf, not (c and c.done) and (nextB or first) or nil -- (finished: a boss not needed may be left, none is next)
 end
 RT._tileOrder = tileOrder -- tests
 
@@ -1752,7 +1767,7 @@ local function listRows(bosses, c, maxV, dur)
   if not skipDone then for _, s in ipairs(skipBuf) do one(s) end end
   if rest > 0 then row("more", nil, rest) end
   if u.more and (#liveBuf > maxV or #skipBuf > 0) then row("more", nil, 0) end -- the line to fold the rest again
-  return rowsBuf, next
+  return rowsBuf, not c.done and next or nil
 end
 RT._listRows = listRows -- tests
 
@@ -1838,7 +1853,7 @@ function RT.Paint(marksToo)
       elseif isNext then bb.name:SetTextColor(FLT.TextC(1, 0.82, 0.20))
       elseif b.rare then bb.name:SetTextColor(FLT.TextC(0.40, 0.66, 1))
       else bb.name:SetTextColor(FLT.TextC(0.95, 0.95, 0.93)) end
-      bb.bar:SetShown(isNext); bb.tint:SetShown(isNext or (dead and (dur - k) < JUST))
+      bb.bar:SetShown(isNext); bb.tint:SetShown(isNext or (dead and dur >= k and dur - k < JUST))
       if dead then bb.tint:SetColorTexture(0.3, 0.9, 0.35, 0.10) else bb.tint:SetColorTexture(1, 0.78, 0.25, 0.10) end
       bb.time:SetText(dead and RT.Clock(k) or ""); bb.time:SetShown(dead)
       -- the marks belong to the boss, not to the row (user 25.11. 17:25: unfolded rows showed no green triangle)

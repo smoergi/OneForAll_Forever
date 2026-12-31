@@ -145,6 +145,9 @@ local function buildWeights()
   wipe(values); resetWorn(); GV._setWorn(); wipe(alt)
 end
 function GV.SpecName() if not W then buildWeights() end return specName end
+function GV.Weights() if not W then buildWeights() end return W end -- (read only: the public API, UI/Plugins.lua)
+-- public API events: other weights are other arrows too
+local function tellWeights() if FLT.TellSoon then FLT.TellSoon("GEAR_SPEC_CHANGED"); FLT.TellSoon("UPGRADES_CHANGED") end end
 -- the weights of a spec (nil = the active one) at the player's level, as the Value would use them
 local function specWeights(i)
   local db = type(CDB()) == "table" and CDB()
@@ -233,7 +236,7 @@ function GV.NewProfile(name, w)
 end
 function GV.RenameProfile(i, name)
   local list = GV.Profiles()
-  if list[i] and type(name) == "string" and name:match("%S") then list[i].name = name:sub(1, 40) end
+  if list[i] and type(name) == "string" and name:match("%S") then list[i].name = name:sub(1, 40); tellWeights() end
 end
 -- the last one may go too (6.5.0-beta25): then no own weights, the spec in use goes back to the active spec
 function GV.DeleteProfile(i)
@@ -297,7 +300,9 @@ local function onPawnChange()
   local db = type(CDB()) == "table" and CDB()
   local inUse = db and (db.gearUsePawn or (type(db.gearSpec) == "string" and db.gearSpec:sub(1, 5) == "pawn:"))
   if not inUse and db and type(db.gvOther) == "table" then for k in pairs(db.gvOther) do if k:sub(1, 5) == "pawn:" then inUse = true end end end
-  if inUse then W = nil; wipe(values); resetWorn(); wipe(alt) end
+  if inUse then W = nil; wipe(values); resetWorn(); wipe(alt)
+    if pawnReady() then tellWeights() end -- (not from the retry while Pawn loads: a listener asking again would start the next one)
+  end
 end
 GV._pawnChanged = onPawnChange -- (tests)
 local function hookPawn()
@@ -344,7 +349,7 @@ function GV.UsePawn() return type(CDB()) == "table" and CDB().gearUsePawn and tr
 function GV.SetUsePawn(v)
   if type(CDB()) ~= "table" then return end
   CDB().gearUsePawn = v and true or nil
-  W = nil; wipe(values); resetWorn(); wipe(alt)
+  W = nil; wipe(values); resetWorn(); wipe(alt); tellWeights()
   if FLT.GearMarks and FLT.GearMarks.Refresh then FLT.GearMarks.Refresh() end
 end
 -- Pawn is there at all (the switch is only shown then)
@@ -401,7 +406,7 @@ end
 function GV.SetSpec(i)
   if type(CDB()) ~= "table" then return end
   CDB().gearSpec = i
-  W = nil; wipe(values); resetWorn()
+  W = nil; wipe(values); resetWorn(); tellWeights()
   if FLT.GearMarks and FLT.GearMarks.Refresh then FLT.GearMarks.Refresh() end
   if FLT.QoL and FLT.QoL.BuffSpecChanged then FLT.QoL.BuffSpecChanged() end -- (buffs watched for one spec only, 6.13.0-beta2)
 end
@@ -1107,6 +1112,7 @@ local function setsChanged()
   for _, fn in ipairs(setWatch) do FLT.SafeCall("GearSets", fn) end
   if FLT.InfoBar and FLT.InfoBar.Refresh then FLT.InfoBar.Refresh("gearsets") end
 end
+GV.Changed = setsChanged -- (UI/RidingGear.lua: its items count like a set's)
 -- the item string of a link (enchant and random suffix stay in it)
 local function itemString(link) return type(link) == "string" and link:match("item:[%-%d:]+") or nil end
 -- the same item, whatever its enchant: item ID, random suffix and bonus IDs. 6.22.0-beta1 (Discord venrpg: two "Sergeant's Warhammer", of
@@ -1145,7 +1151,8 @@ syncLinks = function(list)
   if not get then return true end
   local worn, any = {}, false
   for s = 1, 19 do
-    local w = itemString(FLT.Str(get("player", s)))
+    local w -- (the riding item on a slot is not the set's: the one under it, UI/RidingGear.lua)
+    if FLT.RidingGear and FLT.WornLink then w = itemString(FLT.WornLink(s)) else w = itemString(FLT.Str(get("player", s))) end
     local id = w and w:match("item:(%d+)")
     if id then any = true; worn[id] = worn[id] or {}; worn[id][#worn[id] + 1] = w end
   end
@@ -1298,9 +1305,9 @@ function GV.WornSet()
   end
   return bySpec or first
 end
-function GV.SetWorn(set)
-  for _, slot in ipairs(SET_SLOTS) do
-    if not sameItem(wornLink(slot), set.items[slot] or nil) then return false end
+function GV.SetWorn(set, slots) -- slots: only these
+  for _, slot in ipairs(slots or SET_SLOTS) do
+    if not sameItem((FLT.WornLink or wornLink)(slot), set.items[slot] or nil) then return false end
   end
   return true
 end
@@ -1314,22 +1321,23 @@ local PARTNER = { [11] = 12, [12] = 11, [13] = 14, [14] = 13, [16] = 17, [17] = 
 -- the other while a third ring comes in (or any item whose place is still in transit) cannot be placed in the same pass.
 -- EquipSet therefore runs the pass again by itself, up to three times half a second apart, while the set is not on yet
 -- (again = such a later pass: no messages, no spec switch; not in combat, not while the player holds something on the cursor).
-local equipTries, equipFor = 0, nil
+local equipTries, equipFor, equipSlots = 0, nil, nil -- equipSlots: only these (GV.EquipRest)
 local function equipAgain()
   local set = equipFor
   if not set or equipTries <= 0 then equipFor = nil; return end
   equipTries = equipTries - 1
   if (InCombatLockdown and InCombatLockdown()) or (GetCursorInfo and GetCursorInfo()) or (SpellIsTargeting and SpellIsTargeting())
-    or GV.SetWorn(set) then equipFor = nil; return end
-  GV.EquipSet(set, true)
+    or GV.SetWorn(set, equipSlots) then equipFor = nil; return end
+  GV.EquipSet(set, true, equipSlots)
   if equipTries > 0 then C_Timer.After(0.5, equipAgain) else equipFor = nil end
 end
-function GV.EquipSet(set, again)
+function GV.EquipSet(set, again, only)
   if InCombatLockdown and InCombatLockdown() then return nil, "combat" end
   local C = C_Container
   local slots, bagLink = (C and C.GetContainerNumSlots) or _G.GetContainerNumSlots, (C and C.GetContainerItemLink) or _G.GetContainerItemLink
   local pickBag = (C and C.PickupContainerItem) or _G.PickupContainerItem
   if not (PickupInventoryItem and pickBag and slots and bagLink) then return nil, "api" end
+  if not again and FLT.RidingGear then FLT.RidingGear.after = nil end
   local missing, usedBag, done = 0, {}, {}
   -- free places for what comes off: per normal bag (no quiver / herb bag ...)
   local freeOf, stuck = {}, 0
@@ -1342,13 +1350,20 @@ function GV.EquipSet(set, again)
   local mhID = set.items[16] and tonumber(set.items[16]:match("item:(%d+)"))
   local twoHand = mhID and select(4, GetItemInfoInstant(mhID)) == "INVTYPE_2HWEAPON"
   if ClearCursor then ClearCursor() end
-  for _, slot in ipairs(SET_SLOTS) do
+  local rides = {} -- riding gear on a slot: the set's item goes under it (asked for all slots before anything moves)
+  if FLT.RidingGear then for _, slot in ipairs(only or SET_SLOTS) do rides[slot] = FLT.RidingGear.Take(slot, set.items[slot]) end end
+  for _, slot in ipairs(only or SET_SLOTS) do
     local want = set.items[slot]
     local sig = want and itemSig(want)
-    if sig and not done[slot] and not sameItem(wornLink(slot), want) then
+    local ride = not done[slot] and rides[slot]
+    if ride then
+      done[slot] = true
+      if not again then FLT.RidingGear.after = { set, GetTime() } end
+      if ride == "missing" then missing = missing + 1 end
+    elseif sig and not done[slot] and not sameItem(wornLink(slot), want) then
       local other, found = PARTNER[slot], nil
-      for pass = 1, 2 do -- first exactly this one, then one that counts as the same (sameItem)
-        local function hit(l) if pass == 1 then return itemSig(l) == sig end return l and sameItem(l, want) end
+      for pass = 0, 2 do -- first exactly this one (0: with its enchant), then one that counts as the same (sameItem)
+        local function hit(l) if pass == 0 then return itemSig(l) == sig and l:match("item:%d+:(%d*)") == want:match("item:%d+:(%d*)") end if pass == 1 then return itemSig(l) == sig end return l and sameItem(l, want) end
         if not found and other and not done[other] and hit(wornLink(other)) then
           PickupInventoryItem(other); PickupInventoryItem(slot) -- the two swap places
           done[other] = true; found = true
@@ -1386,7 +1401,7 @@ function GV.EquipSet(set, again)
   end
   if again then return missing, stuck end
   if C_Timer and C_Timer.After then
-    equipFor, equipTries = set, 3 -- (a second click meanwhile: both timers share these three tries)
+    equipFor, equipTries, equipSlots = set, 3, nil -- (a second click meanwhile: both timers share these three tries)
     C_Timer.After(0.5, equipAgain)
   end
   if type(OneForAllCharDB) == "table" then OneForAllCharDB.gearSetLast = set.name end -- (GV.WornSet)
@@ -1405,6 +1420,15 @@ function GV.EquipSet(set, again)
     end
   end
   return missing, stuck
+end
+-- the trinkets of a set, when the riding gear under which it was put on has gone (UI/RidingGear.lua): only those can depend on each other,
+-- and anything else may have been changed by hand since
+local TRINKETS = { 13, 14 }
+function GV.EquipRest(set)
+  if equipFor == set then equipTries = 3; return end -- (its timer still runs)
+  if equipFor or GV.SetWorn(set, TRINKETS) then return end
+  equipFor, equipTries, equipSlots = set, 3, TRINKETS
+  equipAgain()
 end
 -- puts a set on and says in the chat what did not work -> false in combat
 function GV.EquipTold(set)
@@ -1474,6 +1498,7 @@ end
 -- beta19 (user 07.12.2026: "wenn ein item in einem set gespeichert ist, sollte das in der tasche auch mit einem symbol verdeutlicht
 -- werden"): is this item (ID + random suffix) part of one of the sets
 function GV.InSet(link)
+  if FLT.RidingGear and FLT.RidingGear.Has(link) then return true end
   if not inSet then
     -- (6.18.0-beta1, Discord refaim_vl 16.12.2026 "attempt to perform indexed assignment on upvalue 'inSet'": GV.Sets() can tidy the
     -- sets and so reset inSet while it is built - built in a local and kept at the end, like SetPairs)
@@ -1500,7 +1525,45 @@ function GV.SetsOf(link)
       if l and sameItem(l, link) then out[#out + 1] = set.name; break end
     end
   end
+  if FLT.RidingGear and FLT.RidingGear.Has(link) then out[#out + 1] = L["Riding gear"] end
   return #out > 0 and out or nil
+end
+-- the same for the bag addons (UI/GearMarks.lua): { { name, iconTexture, id }, ... } of the sets that hold this item, nil = none. Asked for
+-- every item at every redraw: kept per link until a set changes. id = set.id, given here, stays when the set is renamed
+local RIDE = { name = "", iconTexture = "Interface\\Icons\\Ability_Mount_RidingHorse", id = "riding" }
+local bagSets, bagGen = {}, nil
+local function bagEntry(set)
+  if not set.id then
+    local n = 0
+    for _, s in ipairs(ownSets()) do n = math.max(n, tonumber(s.id) or 0) end
+    set.id = n + 1
+  end
+  return { name = set.name, iconTexture = GV.SetIcon(set), id = set.id }
+end
+function GV.BagSets(link)
+  if type(link) ~= "string" then return nil end
+  local list = ownSets() -- (may tidy the sets first: that starts a new generation)
+  if bagGen ~= GV.gen then bagGen = GV.gen; wipe(bagSets) end
+  local out = bagSets[link]
+  if out == nil then
+    out = {}
+    if GV.InSet(link) then
+      for _, set in ipairs(list) do
+        for _, l in pairs(set.items or EMPTY) do if l and sameItem(l, link) then out[#out + 1] = bagEntry(set); break end end
+      end
+      if FLT.RidingGear and FLT.RidingGear.Picked(link) then RIDE.name = L["Riding gear"]; out[#out + 1] = RIDE end
+    end
+    out = #out > 0 and out or false
+    if GetItemInfo(link) then bagSets[link] = out end -- (not loaded yet: its full name can still make it a set's item)
+  end
+  return out or nil
+end
+-- all groups in the order of the Gear Sets page
+function GV.AllBagSets()
+  local out = {}
+  for _, set in ipairs(ownSets()) do out[#out + 1] = bagEntry(set) end
+  if FLT.RidingGear and FLT.RidingGear.Any() then RIDE.name = L["Riding gear"]; out[#out + 1] = RIDE end
+  return out
 end
 -- beta19 (user 07.12.2026: "wenn man items hat, die fuer dieses set besser sind, dass ... dieser itemslot rot hinterlegt ist"): the
 -- slots of a set (or the page's unsaved copy: any table with specs and items) for which the player owns something better - worn,
@@ -1769,16 +1832,21 @@ for _, e in ipairs({ "PLAYER_LEVEL_UP", "PLAYER_TALENT_UPDATE", "CHARACTER_POINT
   "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_EQUIPMENT_CHANGED", "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED",
   "PLAYERBANKSLOTS_CHANGED" }) do pcall(ev.RegisterEvent, ev, e) end
 ev:SetScript("OnEvent", function(_, event)
-  if event == "BAG_UPDATE_DELAYED" or event:find("BANK") then bagDirty = true; return end -- only marks the list (bestPair) old
+  if event == "BAG_UPDATE_DELAYED" or event:find("BANK") then -- only marks the list (bestPair) old
+    bagDirty = true; if FLT.TellSoon then FLT.TellSoon("UPGRADES_CHANGED") end -- (a one-hand weapon may have its partner now)
+    return
+  end
   if event == "PLAYER_EQUIPMENT_CHANGED" then
     resetWorn(); setWorn = nil; bagDirty = true; linksSynced = nil
   else
-    W = nil; GV.gen = (GV.gen or 0) + 1
+    W = nil; GV.gen = (GV.gen or 0) + 1; tellWeights()
+    -- (whoever asked during the event itself may have got the old level: once more a moment later)
+    if event == "PLAYER_LEVEL_UP" and C_Timer and C_Timer.After then C_Timer.After(0.5, function() W = nil; GV.gen = (GV.gen or 0) + 1; tellWeights() end) end
   end
 end)
 -- another character to plan for (FLT.Who.Set): everything worked out for the last one is forgotten
 function GV.Retarget()
-  GV._reset(); wipe(alt)
+  GV._reset(); wipe(alt); tellWeights()
   if FLT.GearMarks and FLT.GearMarks.Refresh then FLT.SafeCall("GearMarks", FLT.GearMarks.Refresh) end
 end
 GV._reset = function() W = nil; setWorn = nil; pairList = nil; baseGear = nil; wipe(values); resetWorn(); wipe(speeds); wipe(classOK); wipe(rangedHits); tipId, tipData = nil, nil; bagDirty = true; handsFixed = nil; linksSynced = nil end -- tests
