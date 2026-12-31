@@ -100,12 +100,20 @@ local function base(d, logout)
   d.sex = UnitSex and UnitSex("player") or d.sex -- (the race / gender picture in the Gear Planner, beta6)
 end
 
+-- what the character wears, for everything that values or saves the gear: under a riding item the item that comes back after the ride
+-- (UI/RidingGear.lua); an item string then, else the game's link
+function FLT.WornLink(slot)
+  local under = FLT.RidingGear and FLT.RidingGear.Under(slot)
+  if under ~= nil then return under or nil end
+  local l = GetInventoryItemLink and GetInventoryItemLink("player", slot)
+  return type(l) == "string" and not (issecretvalue and issecretvalue(l)) and l or nil
+end
 local function gear(d)
   if not GetInventoryItemLink then return end
   d.gear = d.gear or {}
   for slot = 1, 19 do
-    local link = GetInventoryItemLink("player", slot)
-    d.gear[slot] = type(link) == "string" and link:match("|H(item:[^|]+)|h") or nil
+    local link = FLT.WornLink(slot)
+    d.gear[slot] = link and (link:match("|H(item:[^|]+)|h") or link:match("^item:.+")) or nil
   end
 end
 
@@ -290,17 +298,23 @@ function Who.UnitLevel(unit, ...) local d = unit == "player" and alt(); if d the
 function Who.UnitFactionGroup(unit, ...) local d = unit == "player" and alt(); if d then return d.faction, d.faction end return real("UnitFactionGroup", unit, ...) end
 function Who.UnitRace(unit, ...) local d = unit == "player" and alt(); if d then return d.race, d.raceFile, d.raceID end return real("UnitRace", unit, ...) end
 function Who.UnitName(unit, ...) local d = unit == "player" and alt(); if d then return d.name end return real("UnitName", unit, ...) end
-function Who.GetInventoryItemLink(unit, slot, ...) local d = unit == "player" and alt(); if d then return gearOf(d, slot) end return real("GetInventoryItemLink", unit, slot, ...) end
-function Who.GetInventoryItemID(unit, slot, ...) local d = unit == "player" and alt(); if d then return idOf(gearOf(d, slot)) end return real("GetInventoryItemID", unit, slot, ...) end
+-- (the played character: under a riding item the item that comes back; nil = none on)
+local function under(unit, slot) if unit == "player" and FLT.RidingGear then return FLT.RidingGear.Under(slot) end end
+function Who.GetInventoryItemLink(unit, slot, ...) local d = unit == "player" and alt(); if d then return gearOf(d, slot) end local u = under(unit, slot); if u ~= nil then return u or nil end return real("GetInventoryItemLink", unit, slot, ...) end
+function Who.GetInventoryItemID(unit, slot, ...) local d = unit == "player" and alt(); if d then return idOf(gearOf(d, slot)) end local u = under(unit, slot); if u ~= nil then return idOf(u) end return real("GetInventoryItemID", unit, slot, ...) end
 function Who.GetInventoryItemTexture(unit, slot, ...)
   local d = unit == "player" and alt()
-  if d then local id = idOf(gearOf(d, slot)); return id and C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id) or nil end
+  local u = nil
+  if not d then u = under(unit, slot) end
+  if d or u ~= nil then local id = idOf(d and gearOf(d, slot) or u); return id and C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id) or nil end
   return real("GetInventoryItemTexture", unit, slot, ...)
 end
 function Who.GetInventoryItemQuality(unit, slot, ...)
   local d = unit == "player" and alt()
-  if d then
-    local link = gearOf(d, slot); if not link then return nil end
+  local u = nil
+  if not d then u = under(unit, slot) end
+  if d or u ~= nil then
+    local link = d and gearOf(d, slot) or u; if not link then return nil end
     local q = C_Item and C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(link)
     local gii = (C_Item and C_Item.GetItemInfo) or GetItemInfo -- (the Forever client has only C_Item's)
     if not q and gii then q = select(3, gii(link)) end

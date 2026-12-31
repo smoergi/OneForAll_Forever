@@ -476,7 +476,9 @@ function LR.Attach(f)
   panel = CreateFrame("Frame", nil, f); panel._ofaNoBG = true; panel.owner = f
   panel.bg = UI.UnmarkBG(UI.FramedPanel(panel))
   panel:SetSize(W, math.max(90, math.min(500, tonumber(cfg().rollsH) or 200)))
-  panel:SetFrameStrata("DIALOG"); panel:EnableMouse(true)
+  -- in the tracker's strata (until 6.24.0-beta4 it lay in DIALOG over every other window, Discord chricky91 28.12.2026), above the tracker's
+  -- border and boss buttons (+20) where the two overlap
+  panel:SetFrameLevel((f:GetFrameLevel() or 1) + 30); panel:EnableMouse(true)
   local title = FLT.NewFS(panel, nil, "OVERLAY", "GameFontNormal"); title:SetPoint("TOPLEFT", 10, -6); title:SetText(L["Loot rolls"])
   local sf = FLT.SkinBlizz(CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate"))
   sf:SetPoint("TOPLEFT", 6, -28); sf:SetPoint("BOTTOMRIGHT", -24, 14)

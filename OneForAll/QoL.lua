@@ -51,6 +51,7 @@ local DEFAULTS = {
   runTracker = true, -- dungeon tracker (6.2.14): on (user 23.11.: "ja an")
   gvMode = "overall", -- which % the Gear Value line shows (6.2.13): the whole gear's, as before (user 20.11.)
   spellbookTrainer = true, -- trainer button in the spellbook: on (user 22.10.)
+  talentGuide = false, -- preset choice and next talent in the talent window: off (user 29.12.2026)
   classBright = true, -- brighter class colors: on (user 22.10.)
   mapFog = true, -- Remove Fog: on (user 22.10.)
   hideAppearance = false, -- hide "You haven't collected this appearance" in item tooltips: off (user 01.11.)

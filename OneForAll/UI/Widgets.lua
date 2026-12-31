@@ -1597,10 +1597,15 @@ function UI.OpenDropDown(owner, options, current, onPick, width)
       -- o.remove: a red cross on the right - a click on this entry deletes it (user 31.10.)
       r.del = r:CreateTexture(nil, "OVERLAY"); r.del:SetSize(14, 14); r.del:SetPoint("RIGHT", -6, 0)
       r.del:SetTexture("Interface\\Buttons\\UI-GroupLoot-Pass-Up")
+      -- o.link: the item's tooltip while the mouse is on the entry (6.24.0, user 29.12.2026)
+      r:HookScript("OnEnter", function(self)
+        if self.link then GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:SetHyperlink(self.link); GameTooltip:Show() end
+      end)
+      r:HookScript("OnLeave", function(self) if self.link then GameTooltip:Hide() end end)
       ddMenu.rows[i] = r
     end
     r:ClearAllPoints(); r:SetPoint("TOPLEFT", 4, -4 - (i - 1) * 22)
-    r.text:SetText(o.label)
+    r.text:SetText(o.label); r.link = o.link
     -- o.header: a gold heading, not clickable (Gear Planner filter "Armor type", 6.2.3)
     r:SetEnabled(not o.header); r.text:ClearAllPoints(); r.text:SetPoint("LEFT", o.header and 6 or 22, 0)
     -- the menu grows with its longest entry (6.1.0, user 03.11.: long buff names ran over the edge)
@@ -1611,7 +1616,7 @@ function UI.OpenDropDown(owner, options, current, onPick, width)
     r.check:SetShown(sel); r.del:SetShown(o.remove and true or false)
     if o.header then r.text:SetTextColor(FLT.TextC(0.90, 0.66, 0.22))
     elseif sel then r.text:SetTextColor(FLT.TextC(1, 0.82, 0.2)) else r.text:SetTextColor(0.92, 0.90, 0.84) end
-    r:SetScript("OnClick", function() ddMenu:Hide(); onPick(o.key) end)
+    r:SetScript("OnClick", function() if o.link then GameTooltip:Hide() end; ddMenu:Hide(); onPick(o.key) end)
     r:Show()
   end
   for i = 1, #options do ddMenu.rows[i]:SetWidth(w - 8) end

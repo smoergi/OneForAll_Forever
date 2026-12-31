@@ -59,8 +59,8 @@ FLT.GATHER_GUIDE = {
       { 275, 300, items = {10620}, B = {"Un'Goro Crater", "Eastern Plaguelands", "Winterspring", "Burning Steppes"},
         note = N"Rich Thorium Veins need 275." },
     },
-    smelt = { {1, 65, 2840, 140}, {65, 75, 3576, 70}, {75, 105, 2841, 70}, {105, 120, 2842, 43}, {125, 138, 3575, 20}, {155, 175, 3577, 25} },
-    smeltNote = N"From 138 to 155 no smelting gives points - mine Iron there.",
+    smelt = { {1, 65, 2840, 140}, {65, 75, 3576, 70}, {75, 105, 2841, 70}, {105, 120, 2842, 43}, {125, 140, 3575, 35}, {155, 175, 3577, 25} },
+    smeltNote = N"From 140 to 155 no smelting gives points - mine Iron there.",
   },
   Skinning = {
     tool = 7005,

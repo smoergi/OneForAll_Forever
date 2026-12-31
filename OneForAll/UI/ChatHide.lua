@@ -9,7 +9,8 @@ local L = FLT.L or setmetatable({}, { __index = function(_, k) return k end }) -
 local CH = {}
 FLT.ChatHide = CH
 local Q = FLT.QoL
-local hidden, saved = false, {}
+local hidden, saved = false, {} -- saved[frame] = true (hidden) or its alpha before (made invisible)
+local windowID = {} -- [chat window] = its number
 local byAuto = false -- hidden by "Hide chat after" (shown again when that is set back to Never)
 local button, timer
 
@@ -19,7 +20,10 @@ local function frames()
     -- EditBox: with the chat style "IM Style" the input line stays shown all the time (user 27.10.)
     for _, suffix in ipairs({ "", "Tab", "ButtonFrame", "EditBox" }) do
       local f = _G["ChatFrame" .. i .. suffix]
-      if type(f) == "table" and f.SetShown then list[#list + 1] = f end
+      if type(f) == "table" and f.SetShown then
+        list[#list + 1] = f
+        if suffix == "" then windowID[f] = i end
+      end
     end
   end
   if type(GeneralDockManager) == "table" then list[#list + 1] = GeneralDockManager end
@@ -38,25 +42,38 @@ local function padUI()
   if ok and on then return true end
   return (FLT.PadActive and FLT.PadActive()) and true or false
 end
-local alphaOf = {} -- [frame] = its alpha before we made it invisible
+-- A chat window's OnHide tells the game "closed" (SetChatWindowShown(id, false)): after a /reload or logout with the chat hidden, or at the
+-- next UPDATE_CHAT_WINDOWS, the game then closes every undocked window for good and empties its channels (6.24.0-beta1, Discord bloodeki).
+-- So right after hiding a window we tell the game that it is still open.
+local function hideAll()
+  local soft = padUI()
+  for _, f in ipairs(frames()) do
+    if f:IsShown() then
+      if soft or type(saved[f]) == "number" then
+        if type(saved[f]) ~= "number" then saved[f] = f:GetAlpha() or 1 end
+        f:SetAlpha(0)
+      else
+        saved[f] = true
+        f:Hide()
+        local id = windowID[f]
+        if id and SetChatWindowShown then SetChatWindowShown(id, true) end
+      end
+    end
+  end
+end
 local function setHidden(on)
   if on == hidden then return end
   hidden = on
   byAuto = false
-  if on then
-    wipe(saved); wipe(alphaOf)
-    local soft = padUI()
-    for _, f in ipairs(frames()) do
-      if f:IsShown() then
-        saved[#saved + 1] = f
-        if soft then alphaOf[f] = f:GetAlpha() or 1; f:SetAlpha(0) else f:Hide() end
-      end
+  if on then hideAll() else
+    local selected = FCFDock_GetSelectedWindow and GENERAL_CHAT_DOCK and FCFDock_GetSelectedWindow(GENERAL_CHAT_DOCK)
+    for f, was in pairs(saved) do -- only what was shown before
+      if type(was) == "number" then f:SetAlpha(was)
+      -- the game may have picked another tab of the dock meanwhile: only that one is shown
+      elseif not (windowID[f] and f.isDocked and selected and selected ~= f) then f:Show()
+      elseif SetChatWindowShown then SetChatWindowShown(windowID[f], false) end
     end
-  else
-    for _, f in ipairs(saved) do -- only what was shown before
-      if alphaOf[f] then f:SetAlpha(alphaOf[f]) else f:Show() end
-    end
-    wipe(saved); wipe(alphaOf)
+    wipe(saved)
   end
   if button then button.icon:SetDesaturated(on) end
 end
@@ -72,7 +89,8 @@ local function restart()
   timer = C_Timer.NewTimer(s, function()
     timer = nil
     -- not while typing or with the mouse on the chat
-    local eb = ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow()
+    local active = type(ChatFrameUtil) == "table" and ChatFrameUtil.GetActiveWindow or ChatEdit_GetActiveWindow
+    local eb = active and active()
     if (eb and (not eb.HasFocus or eb:HasFocus())) or (type(ChatFrame1) == "table" and ChatFrame1.IsMouseOver and ChatFrame1:IsMouseOver()) then restart(); return end
     setHidden(true); byAuto = true
   end)
@@ -119,9 +137,29 @@ local function hookAll()
     local cf = _G["ChatFrame" .. i]
     if type(cf) == "table" and cf.AddMessage then hooksecurefunc(cf, "AddMessage", onMessage) end
   end
-  -- typing always brings the chat back
-  if type(ChatEdit_ActivateChat) == "function" then
-    hooksecurefunc("ChatEdit_ActivateChat", function() setHidden(false); restart() end)
+  -- typing always brings the chat back; an input line inside a hidden window may not have got the focus
+  local function typing(eb)
+    if hidden then
+      setHidden(false)
+      if type(eb) == "table" and eb.HasFocus and not eb:HasFocus() then eb:SetFocus() end
+    end
+    restart()
+  end
+  -- the game calls ChatFrameUtil.ActivateChat; ChatEdit_ActivateChat is only its old name, a hook there never runs
+  if type(ChatFrameUtil) == "table" and ChatFrameUtil.ActivateChat then hooksecurefunc(ChatFrameUtil, "ActivateChat", typing)
+  elseif type(ChatEdit_ActivateChat) == "function" then hooksecurefunc("ChatEdit_ActivateChat", typing) end
+  -- a window closed while the chat is hidden stays closed (it is hidden already: no OnHide tells the game)
+  if type(FCF_Close) == "function" then
+    hooksecurefunc("FCF_Close", function(frame, fallback)
+      local f = fallback or frame
+      if not hidden or not f or f == DEFAULT_CHAT_FRAME or not saved[f] then return end
+      saved[f] = nil
+      local id = windowID[f]
+      if not id then return end
+      local tab = _G["ChatFrame" .. id .. "Tab"]
+      if tab then saved[tab] = nil end
+      if SetChatWindowShown then SetChatWindowShown(id, false) end
+    end)
   end
 end
 
@@ -130,10 +168,19 @@ end
 BINDING_NAME_ONEFORALL_TOGGLECHAT = "Hide / show chat"
 function OneForAll_ToggleChat() CH.Toggle() end
 
+-- the game sets its chat windows up anew (and shows them) at these events: a hidden chat stays hidden
+local waiting
+local function again() waiting = nil; if hidden then hideAll() end end
+
 local boot = CreateFrame("Frame")
 boot:RegisterEvent("PLAYER_LOGIN")
-boot:SetScript("OnEvent", function(self)
-  self:UnregisterAllEvents()
+boot:SetScript("OnEvent", function(self, event)
+  if event ~= "PLAYER_LOGIN" then
+    if hidden and not waiting and C_Timer then waiting = true; C_Timer.After(0, again) end
+    return
+  end
+  self:UnregisterEvent("PLAYER_LOGIN")
+  self:RegisterEvent("UPDATE_CHAT_WINDOWS"); self:RegisterEvent("UPDATE_FLOATING_CHAT_WINDOWS")
   BINDING_NAME_ONEFORALL_TOGGLECHAT = L["Hide / show chat"] -- the chosen language is known from ADDON_LOADED on
   hookAll()
   Q.On("chatHide", CH.Apply); Q.On("chatAutoHide", CH.Apply)

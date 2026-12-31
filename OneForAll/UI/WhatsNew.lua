@@ -57,6 +57,8 @@ local NEWS_AUTO = true -- set true (and a new NEWS_ID) for the next release with
 -- automatically (NEWS_ID stays "6.17.0"). The block of 6.12.0 dropped out.
 -- 6.23.0 (user 28.12.2026: Auto switch, leftover quest items, Community and support; "Ja, aufpoppen"): shown automatically once. The block of
 -- 6.13.0 dropped out.
+-- 6.24.0 (user 31.12.2026: Riding gear, talents, Gear Planner, biomes + dungeon tracker; popup "Nein, kein Popup"): NOT shown automatically
+-- (NEWS_ID stays "6.23.0"). The block of 6.14.0 dropped out.
 local NEWS_ID = "6.23.0"
 
 -- images (optional): pictures in a row under the lines, each { tex, shown width, shown height, texcoord right,
@@ -68,6 +70,30 @@ local NEWS_ID = "6.23.0"
 -- its block { ver, entries } on top and drops the eleventh; the older blocks stay as they are (their buttons must still lead somewhere -
 -- take a button out of an old block when its page is gone). The popup opens the newest block; the drop-down in its head shows the others.
 local NEWS = {
+ { ver = "6.24.0", entries = {
+  { icon = "Interface\\Icons\\INV_Misc_Foot_Kodo", title = N"Riding gear", tab = "armory", gearsets = true, button = N"Open Gear Sets",
+    lines = {
+      N"|cff7fd4ffWhile you ride|r - pick trinkets, gloves and boots that go on when you mount up. Your own gear comes back when you dismount.",
+      N"|cff7fd4ffGear Sets > Riding gear|r - off until you pick something. It pauses in dungeons, raids and battlegrounds, and never switches in combat.",
+    } },
+  { icon = "Interface\\Icons\\Ability_Marksmanship", title = N"Talent presets and your next point", tab = "talents", button = N"Open Talent Trees",
+    lines = {
+      N"|cff7fd4ffPresets|r - up to 20 per class in a drop-down: create, rename and delete them.",
+      N"|cff7fd4ffPoint order|r - a talentsforever.com link keeps the order of its points, and so does our own export.",
+      N"|cff7fd4ffNext talent|r - the game's talent window (N) marks the talent for your next point. Off; switch it on under Spells in Quality of Life.",
+    } },
+  { icon = "Interface\\Icons\\INV_Chest_Plate16", title = N"Gear Planner and gear sets", tab = "armory", button = N"Open the Armory",
+    lines = {
+      N"|cff7fd4ffEnchants|r - symbols show who can make one: you, your other characters or your guild. The names are in the tooltip.",
+      N"|cff7fd4ffCrafted|r - in the source filter crafted gear only shows while \"Crafted\" is ticked.",
+      N"|cff7fd4ffBag addons|r - your gear sets show up as groups in Baganator and as tabs in Bagnon.",
+    } },
+  { icon = "Interface\\Icons\\INV_Misc_Map_01", title = N"Dungeon runs and biomes",
+    lines = {
+      N"|cff7fd4ffCompleted|r - the dungeon tracker and the History count a run as finished when all real boss fights are won.",
+      N"|cff7fd4ffBiome|r - a new element of the info bar shows the biomes of the place you are in. Right-click the bar to add it.",
+    } },
+ } },
  { ver = "6.23.0", entries = {
   { icon = "Interface\\Icons\\INV_Chest_Plate16", title = N"Gear sets that switch by themselves", tab = "armory", gearsets = true, button = N"Open Gear Sets",
     lines = {
@@ -209,23 +235,6 @@ local NEWS = {
   { icon = "Interface\\Icons\\INV_Misc_Bag_08", title = N"Gear Sets: where your items are", tab = "armory", gearsets = true, button = N"Open Gear Sets",
     lines = {
       N"|cff7fd4ffWhere it is|r - a small field beside each slot shows whether the item is worn, in your bags or in your bank (red rim).",
-    } },
- } },
- { ver = "6.14.0", entries = {
-  { icon = "Interface\\Icons\\INV_Misc_Head_Dragon_Black", title = N"Raids", tab = "dungeons", button = N"Open Dungeons",
-    lines = {
-      N"|cff7fd4ffLoot|r - Barrow Deeps, Hyjal Summit and Onyxia's Lair with the loot of every boss.",
-      N"|cff7fd4ffPortraits|r - every raid boss shows its face, even before you met it.",
-      N"|cff7fd4ffTier tokens|r - the button on a token opens the tier sets it is for.",
-    } },
-  { icon = "Interface\\Icons\\INV_Chest_Chain_04", title = N"Gear sets: quick add", tab = "armory", gearsets = true, button = N"Open Gear Sets",
-    lines = {
-      N"|cff7fd4ffShift + right-click|r - an upgrade in your bags goes into the gear set you wear and is equipped; other sets it is an upgrade for are offered too.",
-    } },
-  { icon = "Interface\\Icons\\INV_Misc_Book_09", title = N"Quest preparation", tab = "dungeons", button = N"Open Dungeons",
-    lines = {
-      N"|cff7fd4ffRoute|r - the steps follow the shortest way from where you are, with breadcrumb quests and where each objective is done.",
-      N"|cff7fd4ffProgress|r - quests in your log show their objectives like the quest log; it ends at the dungeon's door.",
     } },
  } },
 }

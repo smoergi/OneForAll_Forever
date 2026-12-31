@@ -660,7 +660,6 @@ local function decorateWindow()
     dcBtn.icon:SetVertexColor(FLT.SkinC(1, 0.80, 0.30))
   end
   dcBtn:SetScript("OnMouseDown", nil); dcBtn:SetScript("OnMouseUp", nil)
-  local dcNew = UI.NewMark(dcBtn); dcNew:EnableMouse(false); dcNew:SetPoint("CENTER", dcBtn, "TOPLEFT", 3, -4) -- 6.23.0: the new page
   dcBtn:SetScript("OnClick", pageButton("community")); UI.communityButton = dcBtn
   dcBtn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")

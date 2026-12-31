@@ -477,11 +477,10 @@ function FLT.PadCursor()
 end
 local function forceMap(mapID)
   -- the map is open already: only switch it (no panel shown from our code)
-  if WorldMapFrame and WorldMapFrame:IsShown() and WorldMapFrame.SetMapID then
-    -- (6.16.0-beta1: with a controller through the game's own code - SetMapID from ours tainted the map)
-    if padActive() then return FLT.SwitchMap(mapID) and true or "pending" end
-    if pcall(WorldMapFrame.SetMapID, WorldMapFrame, mapID) then return true end
-  end
+  -- through the game's own code, never SetMapID from ours: that leaves WorldMapFrame.mapID tainted, the game reads it each time the map
+  -- opens, and in combat its own pins were then blocked ("Button:SetPassThroughButtons()"; with a controller so since 6.16.0-beta1,
+  -- for everybody since 6.24.0-beta14, user 31.12.2026)
+  if WorldMapFrame and WorldMapFrame:IsShown() and FLT.SwitchMap(mapID) then return true end
   -- with a controller the map must be opened by the player (6.2.2, Discord kaanu 08.11.): opened from addon code it
   -- tainted the game's panel handling, and closing it with the controller hit ADDON_ACTION_FORBIDDEN
   -- SetPreferredGamepadInteractTarget() until /reload. "pending": shown when the player opens the map.
@@ -583,18 +582,18 @@ local function gamePin(mapID, x, y)
 end
 FLT._gamePin = gamePin -- tests
 
-local function positionMarker(book, mapID)
+local function positionMarker(book, mapID, last)
   if not WorldMapFrame then return end
 
-  -- Some clients only accept SetMapID after the frame has become visible.
-  -- (not with a controller, 6.16.0-beta1: FLT.SwitchMap switched it through the game's code; SetMapID from ours taints the map)
-  if WorldMapFrame.SetMapID and not padActive() then
-    local current = WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
-    if current ~= mapID then pcall(WorldMapFrame.SetMapID, WorldMapFrame, mapID) end
-  end
-
+  -- Some clients only switch after the frame has become visible (once more through the game's code, see forceMap; a map closed in the
+  -- meantime stays closed, and nothing in combat)
   local current = WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
+  if current ~= mapID and not padActive() and WorldMapFrame:IsShown() and not (InCombatLockdown and InCombatLockdown()) then
+    FLT.SwitchMap(mapID)
+    current = WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
+  end
   if current and current ~= mapID then
+    if not last or not WorldMapFrame:IsShown() then return end -- (the second pass may still find it)
     FLT.Msg("Could not switch the world map to " .. tostring(book.zone or book.label or "the recorded location") .. ". Try clicking Map again outside combat.")
     return
   end
@@ -638,7 +637,7 @@ local function pendingHook()
     FLT.SwitchMap(p.mapID)
     if not p.book then return end -- a whole zone (FLT:ShowZoneMap): no marker
     C_Timer.After(0.05, function() positionMarker(p.book, p.mapID) end)
-    C_Timer.After(0.25, function() positionMarker(p.book, p.mapID) end)
+    C_Timer.After(0.25, function() positionMarker(p.book, p.mapID, true) end)
   end)
 end
 
@@ -676,7 +675,7 @@ function FLT:ShowOnMap(book)
 
   -- Run twice: the first pass handles clients that initialize the map asynchronously.
   C_Timer.After(0.05, function() positionMarker(book, mapID) end)
-  C_Timer.After(0.25, function() positionMarker(book, mapID) end)
+  C_Timer.After(0.25, function() positionMarker(book, mapID, true) end)
 end
 
 -- the world map at a whole zone, without a marker (Professions > Skill-Up Helper of the gathering professions, 6.2.18-beta13)

@@ -130,7 +130,9 @@ function GS.Player()
   local _, class = UnitClass("player")
   local hidden = false
   local s, lv = GS.Of(function(slot)
-    local l = GetInventoryItemLink("player", slot)
+    local l = FLT.RidingGear and FLT.RidingGear.Under(slot) -- (under a riding item: the item that comes back)
+    if l ~= nil then return l or nil end
+    l = GetInventoryItemLink("player", slot)
     if secret(l) then hidden = true; return nil end -- (a value the game hides: no number now, none kept)
     return l
   end, class)

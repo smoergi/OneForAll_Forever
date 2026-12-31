@@ -39,7 +39,7 @@ local ROWS = {
   { key = "guildMap", label = N"Guild members" }, -- 6.2.2 (user 09.11.: a switch for it on the map)
   { key = "mapFog", label = N"Remove Fog" },
   -- the colour for the unexplored parts, a drop-down like in Quality of Life (6.23.0, user 27.12.2026: "mir fehlt ... die Einstellung mit Tint")
-  { key = "mapFogTint", label = N"Tint unexplored areas", sub = true, new = "6.23.0", choices = function() return Q().FOG_TINT_OPTIONS or {} end },
+  { key = "mapFogTint", label = N"Tint unexplored areas", sub = true, choices = function() return Q().FOG_TINT_OPTIONS or {} end },
   { key = "mapFade", label = N"See-through map while moving" }, -- 6.17.0-beta28 (user 15.12.2026 "ja dann mach rein")
   { key = "mapZoneLevel", label = N"Zone level range" },
   { key = "dungeonMapKey", label = N"Dungeon map on M",

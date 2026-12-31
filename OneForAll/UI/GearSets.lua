@@ -497,7 +497,6 @@ function UI.CreateGearSetView(body)
   local autoBtn = UI.GoldButton(detail, L["Auto switch"], 100, 24, nil, 12); autoBtn:SetPoint("TOPLEFT", equipBtn, "BOTTOMLEFT", 0, -6)
   tip(autoBtn, L["Auto switch"], L["Switches to a gear set when you change your talents or enter a dungeon, raid or battleground - with a question first or by itself."])
   autoBtn:SetScript("OnClick", function() if FLT.GearSwitch then FLT.GearSwitch.Toggle() end end)
-  UI.NewMark(autoBtn, string.format(L["New in OneForAll %s."], "6.23.0")):SetPoint("LEFT", autoBtn, "RIGHT", 2, 0)
   local saveBtn = UI.GoldButton(detail, L["Save"], 100, 24, nil, 12); saveBtn:SetPoint("LEFT", equipBtn, "RIGHT", 8, 0)
   tip(saveBtn, L["Save"], L["Saves the name, icon, specs and items as you set them here. Picking another set or leaving the page drops unsaved changes."])
   -- (under the button: beside it Delete covered it, user 07.12.2026)
@@ -545,8 +544,13 @@ function UI.CreateGearSetView(body)
   local empty = newText(right, "GameFontHighlight", nil, DIM); empty:SetPoint("TOPLEFT", 16, -20); empty:SetPoint("RIGHT", -16, 0); empty:SetWordWrap(true)
 
   -- the sets: the title with "New set" at its right end, then the list
-  local listTitle = UI.SectionTitle(right, L["Your gear sets"], 14, -200, -130)
+  local listTitle = UI.SectionTitle(right, L["Your gear sets"], 14, -200, -262)
   local newBtn = UI.GoldButton(right, L["New set"], 110, 22, nil, 11); newBtn:SetPoint("TOPRIGHT", -14, -196)
+  -- (here and not beside "Auto switch": it needs no gear set)
+  local rideBtn = UI.GoldButton(right, L["Riding gear"], 110, 22, nil, 11); rideBtn:SetPoint("RIGHT", newBtn, "LEFT", -8, 0)
+  tip(rideBtn, L["Riding gear"], L["Single items that go on while you are mounted. Your own gear comes back when you dismount."])
+  rideBtn:SetScript("OnClick", function() if FLT.RidingGear then FLT.RidingGear.Toggle() end end)
+  UI.NewMark(rideBtn, string.format(L["New in OneForAll %s."], "6.24.0")):SetPoint("RIGHT", rideBtn, "LEFT", -1, 0)
   local lsf = FLT.SkinBlizz(CreateFrame("ScrollFrame", nil, right, "UIPanelScrollFrameTemplate"))
   lsf:SetPoint("TOPLEFT", 14, -226); lsf:SetPoint("BOTTOMRIGHT", -30, 36)
   local list = CreateFrame("Frame", nil, lsf); list:SetSize(300, 1); lsf:SetScrollChild(list)
@@ -558,7 +562,7 @@ function UI.CreateGearSetView(body)
   fillBtn:SetScript("OnClick", function()
     if not draft then return end
     for _, slot in ipairs(GV.SET_SLOTS or {}) do
-      GV.PutItem(draft.items, slot, FLT.Str(GetInventoryItemLink and GetInventoryItemLink("player", slot)))
+      GV.PutItem(draft.items, slot, FLT.WornLink and FLT.WornLink(slot) or nil)
     end
     dirty = true; refresh()
   end)
@@ -658,6 +662,6 @@ function UI.CreateGearSetView(body)
     if self.RegisterEvent then self:RegisterEvent("UNIT_MODEL_CHANGED"); self:RegisterEvent("PLAYER_EQUIPMENT_CHANGED"); self:RegisterEvent("BAG_UPDATE_DELAYED")
       self:RegisterEvent("BANKFRAME_OPENED"); self:RegisterEvent("PLAYERBANKSLOTS_CHANGED") end
   end)
-  view:SetScript("OnHide", function(self) fly:Hide(); picker:Hide(); if FLT.GearSwitch then FLT.GearSwitch.Close() end; if self.UnregisterAllEvents then self:UnregisterAllEvents() end end)
+  view:SetScript("OnHide", function(self) fly:Hide(); picker:Hide(); if FLT.GearSwitch then FLT.GearSwitch.Close() end; if FLT.RidingGear then FLT.RidingGear.Close() end; if self.UnregisterAllEvents then self:UnregisterAllEvents() end end)
   return view
 end

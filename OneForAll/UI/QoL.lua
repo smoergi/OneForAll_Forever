@@ -16,7 +16,7 @@ local openDropDown -- below
 -- Kept for all versions of a minor line (5.7.0 ... 5.7.x); emptied when the next minor line
 -- (5.8.0) starts (TODO.md "Neu-Markierungen").
 local NEW_TAGS = { -- option key = version; since 6.3.0 (user 27.11.2026) a mark lives for one version (and its hotfixes) only
-  tipSet = "6.23.0", setGuard = "6.23.0",
+  talentGuide = "6.24.0",
 }
 -- placed left of the checkbox (or of the label when there is none), user 16.10.
 local function newTag(parent, anchor, key, dx)
@@ -1144,6 +1144,9 @@ local function createQoLPanel(parent)
   g = group(c, N"Spellbook")
   check(g, N"Trainer button in the spellbook", N"A book button in the spellbook (P) opens the trainer window.", N"Shows the spells and ranks your class trainer teaches that you do not know yet, next to the spellbook.", "spellbookTrainer",
     nil, nil, function(v) Q.Set("spellbookTrainer", v); local psf = rawget(_G, "PlayerSpellsFrame"); local b = type(psf) == "table" and psf.ofaTrainerButton; if b then b:SetShown(v) end end)
+  g = group(c, N"Talent window")
+  check(g, N"Next talent in the talent window", N"Marks the talent for your next point in the game's talent window (N).", N"At the bottom left of the talent window you choose one of your Talent Trees presets. The next talent in its point order glows. Each specialization remembers its own preset; OneForAll never spends a point for you.", "talentGuide",
+    nil, nil, function(v) Q.Set("talentGuide", v); if FLT.TalentGuide then FLT.TalentGuide.Apply() end end)
   -- POPUPS & ALERTS (moved from Settings, 5.6.8, user 22.10.)
   c = category("alerts", N"Popups & Alerts", "Interface\\Icons\\INV_Misc_Bell_01", N"Popups that come up on their own while you play.")
   g = group(tool("buffs", N"Buff reminder", "Interface\\Icons\\Spell_Holy_WordFortitude", N"A small popup when one of your buffs runs out.", "buffReminder"), N"Buff reminder")

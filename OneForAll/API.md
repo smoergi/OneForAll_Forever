@@ -139,9 +139,13 @@ you need nothing else. Without LibDataBroker:
 | `PANEL_OPENED` | tab | a tab of the OneForAll window became visible (the window opened, or the player changed the tab) |
 | `PANEL_CLOSED` | tab | that tab is no longer visible |
 | `BOOK_ALERT_SHOWN` | name, zone, x, y | the "Library Book nearby" popup was shown |
+| `CRAFTING_LIST_CHANGED` | - | recipes or amounts on the player's Crafting List changed (since 6.24.0) |
+| `GEAR_SPEC_CHANGED` | - | what `GetGearSpec` returns changed: spec, profile, weights, talents, level (since 6.24.0) |
+| `UPGRADES_CHANGED` | - | `IsUpgrade` / `IsInGearSet` may answer differently now: ask again for what you show (since 6.24.0) |
 
 - `tab` is one of `api.GetTabs()` ("armory", "dungeons", "professions", "qol", "talents", "books", "pets", "plugins", "settings",
   "community").
+- The three events without arguments are gathered: several changes at once give one message about 0.2 s later.
 - Events carry plain values, never frames. There is no way to unregister; register once when your addon loads.
 
 ## Actions
@@ -157,7 +161,8 @@ you need nothing else. Without LibDataBroker:
 The BiS lists and the recipe database OneForAll ships with. Every call returns a fresh table of your own - change it as you
 like, OneForAll's data stays untouched. Read the data at run time through these functions; please do not copy it into your
 addon's files (the BiS lists come from wowtbc.gg, recipe sources partly from QuestieDB - see THIRD_PARTY_LICENSES.txt).
-Nothing personal is available here (no known recipes, characters, gold or wishlists).
+Nothing personal is available here (no known recipes, characters, gold or wishlists); what the player set up for the character he plays
+is in the next section.
 
     api.GetBisSpecs("DRUID")              -- { "Balance", "Feral DPS", "Feral Tank", "Restoration" }; nil for an unknown class
     api.GetBisList("DRUID", "Balance")    -- { head = { itemID, itemID, ... }, neck = { ... }, ... }; the first ID is the BiS pick
@@ -213,6 +218,72 @@ Where to get a reagent (since OneForAll 6.23.0):
   What a player can craft is in `GetRecipes`.
 - The data comes from QuestieDB (GPL-3): ask for it at run time, please do not copy it into your addon's files.
 
+Where the recipe item of a recipe comes from (since OneForAll 6.24.0):
+
+    api.GetRecipeSources(5244)            -- by the recipe's spellID; nil when OneForAll does not have the recipe
+
+    {
+      recipeItemID = 5083,      -- nil when no item teaches it
+      vendors = { { npcID = 66, name = "Tharynn Bouden", zone = "Elwynn Forest", mapID = 1429, x = 41.8, y = 67.2, side = "Alliance" }, ... },
+      quests = { { questID = 769, name = "Kodo Hide Bag" }, ... },   -- quests that reward it
+      dropCount = 0,            -- how many different mobs drop it
+      worldDrop = false,        -- a world drop whose mobs we do not know
+      object = false,           -- found in an object in the world
+      container = nil,          -- the name of the item it is found in
+      fishing = false,
+      craftedWith = nil,        -- the profession that makes the recipe item
+      reputation = false,       -- needs a reputation
+      favor = false,            -- bought with Merchant's Favor
+      trainer = false,          -- taught by the profession trainer
+    }
+
+- The values above only show the format. `mapID`, `x` and `y` can be nil (a vendor without a fixed place).
+- `vendors` and `quests` are always tables, empty when there is nothing. `side` is "Alliance" or "Horde"; nil = sells to both.
+- Like the reagent sources: "places we know", never "the only ways". Ask at run time, please do not copy the data.
+
+## The player's own setup (read only, since OneForAll 6.24.0)
+
+For the character that is played. There is no way to change any of it through the API.
+
+    api.GetCraftingList()                 -- the recipes on the Crafting List in its order; {} when it is empty
+
+    { { spellID = 2329, profession = "Alchemy", name = "Elixir of Minor Strength", itemID = 2454, count = 5, crafts = 5,
+        reagents = { { itemID = 2449, count = 1, name = "Earthroot" }, ... } }, ... }
+
+- `count` is how many items the player wants, `crafts` how often the recipe has to be made for that; `reagents` are for ONE craft.
+- Smelting is there too, with `profession = "Mining"` (`GetRecipe` does not have it). The list is one for the whole account.
+
+    api.GetGearSpec()                     -- the spec and stat weights the Gear Value works with; nil when there are none
+
+    {
+      class = "DRUID", level = 42,
+      spec = "Feral (Cat)",     -- English name; nil without talents
+      source = "spec",          -- "spec" = OneForAll's weights, "custom" = the player's own, "pawn" = a Pawn scale
+      profile = nil,            -- the name of the own profile or Pawn scale
+      chosen = false,           -- true when the player picked it himself, false = follows the talents
+      weights = { agility = 1.6, strength = 2.1, attackPower = 1, ... },   -- a copy, at the player's level; a stat not listed does not count
+    }
+
+- Stats: strength, agility, stamina, intellect, spirit, attackPower, rangedAttackPower, feralAttackPower, mainHandDPS, offHandDPS,
+  mainHandSpeed, offHandSpeed, rangedDPS, weaponSkill, hit, crit, haste, expertise, spellPenetration, spellPower, healing, manaPer5,
+  armor, defense, dodge, parry, block, blockValue, fireDamage, frostDamage, shadowDamage, arcaneDamage, natureDamage, holyDamage, health,
+  healthPer5, mana. hit, crit, haste, dodge, parry, block and weaponSkill are per 1 %, expertise and
+  defense per point (not per rating). OneForAll also gives slow weapons a small bonus that is no weight and not listed here.
+- The weights only compare with each other: a spec's numbers say nothing about another spec's. The numbers above only show the format.
+- `nil` also right after the login (`GEAR_SPEC_CHANGED` comes once when it can be asked) and while the Gear Planner plans for another
+  character (the event tells when that ends).
+
+    local up, kind = api.IsUpgrade(itemID, itemLink)   -- as the arrow in the bags; give the link too (random stats are only in it)
+    local texture, wide = api.GetUpgradeArrow(kind)    -- its picture; wide = two arrows, twice as wide as high
+    api.IsInGearSet(itemLink)                          -- true when it is in one of the character's gear sets or picked as riding gear
+
+- `IsUpgrade`: `true` and the kind; `false` = no upgrade, not usable or not at this level, the player switched "Gear Value" off, or
+  the Gear Planner plans for another character; `nil` = not known yet (right after the login, or the game has no data for the item or
+  the one worn there): ask again after `GET_ITEM_INFO_RECEIVED` and `UPGRADES_CHANGED`.
+- `UPGRADES_CHANGED` can also come when no answer changed (after every change of the bags).
+- Kinds: "up" (green), "lighter" (yellow: a lighter armour type, an option of the player), "spec" (blue: for another spec with a gear
+  set), "both" (green and blue), "lighterBoth" (yellow and blue). New kinds may come: `GetUpgradeArrow` returns nil for one it does not know.
+
 ## Other
 
     api.GetVersion()   -- OneForAll's version, e.g. "6.10.0"
@@ -224,6 +295,7 @@ Where to get a reagent (since OneForAll 6.23.0):
 Everything that is not on this page: OneForAll's tables (also the ones you can reach), its frames and widgets, its saved variables
 (`OneForAllDB`, `OneForAllCharDB`) and its functions. Please do not write into them, hook or replace them - they change without
 notice, and an addon that does so will break with an update. Keep your settings in your own SavedVariables. If something is
-missing here, ask for it in the OneForAll Discord (#talk under "3rd PARTY").
+missing here, ask for it in the OneForAll Discord: #api-request under "3rd PARTY".
 
-OneForAll is licensed under GPL-3.0-or-later. Questions and wishes for the API: the OneForAll Discord.
+OneForAll is licensed under GPL-3.0-or-later. Questions: #talk, wishes for the API: #api-request, finished plugins: #integrations - all in
+the OneForAll Discord under "3rd PARTY".

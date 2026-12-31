@@ -505,7 +505,11 @@ local function buildIndex()
   -- PvP sets (obtainable since 6.7.0-beta22) are not suggested either: they need a PvP rank (the BiS List marks them)
   for _, s in ipairs(FLT.ARMORY_SETS or {}) do
     if s.st == 1 and s.g ~= "pvp" and not (s.side and s.side ~= "" and myRepSide and s.side ~= myRepSide) then
-      for _, it in ipairs(s.i or {}) do add(it[1], it[2], it[4], (type(it[6]) == "table" and it[6][1]) or s.n, s.lv) end
+      for _, it in ipairs(s.i or {}) do
+        local src = (type(it[6]) == "table" and it[6][1]) or s.n
+        local e = add(it[1], it[2], it[4], src, s.lv)
+        if e and type(src) == "string" and src:find("^Crafted:") then e.made = true end -- (its profession comes with the recipes below)
+      end
     end
   end
   local RANK = { [4] = L["Friendly"], [5] = L["Honored"], [6] = L["Revered"], [7] = L["Exalted"] }
@@ -577,6 +581,8 @@ local function buildIndex()
       if r.i and FLT.RecipeNotInForever(r) then closedCraft[r.i] = true end
       if r.i and not closedCraft[r.i] then
         local e = add(r.i, r.n, r.q, L[prof] .. (sk and (" " .. sk) or ""), sk and math.floor(sk / 5) or nil)
+        -- (a piece of a crafted set - Devilsaur, Stormshroud ... - is in the list already: 42 of them did not count as crafted)
+        if not e and byId[r.i] and byId[r.i].made then e = byId[r.i] end
         if e then e.prof, e.ps = prof, r.s end -- the profession button opens this recipe (6.0.2, user 31.10.)
       end
     end
@@ -1178,7 +1184,7 @@ function UI.CreateGearPlanner(parent)
     b:SetScript("OnClick", function(self)
       if IsModifiedClick and IsModifiedClick() and HandleModifiedItemClick then
         local link = GetInventoryItemLink("player", self.slot)
-        if link and (planAlt() or baseItem(self.slot)) and GetItemInfo then link = select(2, GetItemInfo(link)) end -- (saved item string -> a full link)
+        if link and link:find("^item:") and GetItemInfo then link = select(2, GetItemInfo(link)) end -- (saved item string -> a full link)
         if link then HandleModifiedItemClick(link) end; return
       end
       if self.grey then return end
@@ -1191,9 +1197,10 @@ function UI.CreateGearPlanner(parent)
     b:SetScript("OnEnter", function(self)
       GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
       GameTooltip.ofaNoCompare = true -- your own gear: no comparison tooltip (UI/DungeonHelpers.lua, user 31.10.)
-      local altLink = (planAlt() or baseItem(self.slot)) and GetInventoryItemLink("player", self.slot)
+      local under = FLT.RidingGear and FLT.RidingGear.Under(self.slot) -- (false = the slot is empty without the riding gear)
+      local altLink = (planAlt() or baseItem(self.slot) or under) and GetInventoryItemLink("player", self.slot)
       if altLink then GameTooltip:SetHyperlink(altLink)
-      elseif planAlt() or not GameTooltip:SetInventoryItem("player", self.slot) then GameTooltip:SetText(SW(SLOT_NAME[self.slot]) or "") end
+      elseif planAlt() or under == false or not GameTooltip:SetInventoryItem("player", self.slot) then GameTooltip:SetText(SW(SLOT_NAME[self.slot]) or "") end
       GameTooltip:Show()
       if type(ShoppingTooltip1) == "table" then ShoppingTooltip1:Hide() end
       if type(ShoppingTooltip2) == "table" then ShoppingTooltip2:Hide() end
@@ -1437,7 +1444,7 @@ function UI.CreateGearPlanner(parent)
   scanInfo:EnableMouse(true)
   scanInfo:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:AddLine(L["Cheap Upgrade Scan"], 1, 0.82, 0)
-    GameTooltip:AddLine(L["Click \"Cheap Upgrade Scan\" in the auction house for fresh prices. Scans older than 3 days are not used - then the prices come from Auctionator."], 1, 1, 1, true)
+    GameTooltip:AddLine(L["Click \"Cheap Upgrade Scan\" in the auction house for fresh prices. Scans older than 3 days are not used - then the prices come from Auctionator or TSM."], 1, 1, 1, true)
     GameTooltip:Show()
   end)
   scanInfo:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1566,7 +1573,7 @@ function UI.CreateGearPlanner(parent)
     if an then GameTooltip:AddLine(L["Armor type"] .. ": " .. an, 1, 1, 1) end
     local wn = weaponNames()
     if wn then GameTooltip:AddLine(L["Weapon type"] .. ": " .. wn, 1, 1, 1, true) end
-    GameTooltip:AddLine(L["Pick one or more. Bind on Equip: items you can buy in the auction house. Crafted: your own professions with everything, other professions only Bind on Equip."], 0.8, 0.8, 0.8, true)
+    GameTooltip:AddLine(L["Pick one or more. Bind on Equip: drops you can also buy in the auction house. Crafted: your own professions with everything, other professions only Bind on Equip."], 0.8, 0.8, 0.8, true)
     GameTooltip:Show()
   end)
   srcBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1651,7 +1658,9 @@ function UI.CreateGearPlanner(parent)
     if t.quest and e.qid ~= nil then return true end
     if t.dungeon and e.d ~= nil and not e.qid and not e.d.raid then return true end
     if t.raid and e.d ~= nil and not e.qid and e.d.raid then return true end
-    if t.crafted and e.prof and not e.d and not e.qid then return true end
+    -- what a profession makes goes by "Crafted" alone, also when it is Bind on Equip (6.24.0-beta15, Discord geodus 30.12.2026: "Crafted"
+    -- was off and the list full of it; user: "dann bitte aendern")
+    if e.prof and not e.d and not e.qid then return t.crafted and true or false end
     if t.boe then
       local bind = select(14, GetItemInfo(e.id))
       if bind == 2 then return true elseif bind == nil then want(e.id) end
@@ -1660,6 +1669,7 @@ function UI.CreateGearPlanner(parent)
     if t.rep and e.rep then return true end
     return false
   end
+  f.SourceOK = sourceOK -- (tests)
 
   local box = FLT.SkinBlizz(CreateFrame("EditBox", nil, right, "InputBoxTemplate"))
   -- search and the level row end flush with the list below (right edge -32, user 16.10.)
@@ -2143,8 +2153,14 @@ function UI.CreateGearPlanner(parent)
     r.sub = newText(r, "GameFontHighlightSmall", nil, DIM); r.sub:SetPoint("TOPLEFT", 44, -22)
     r.val = newText(r, "GameFontNormal", 54); r.val:SetJustifyH("RIGHT")
     r.val:SetPoint("RIGHT", r.star, "LEFT", -70, 0)
-    r.name:SetPoint("RIGHT", r.val, "LEFT", -4, 0); r.sub:SetPoint("RIGHT", r.val, "LEFT", -4, 0)
+    -- (54 wide, 4 apart: to the star, not to the Value - that one moves up for the symbols below)
+    r.name:SetPoint("RIGHT", r.star, "LEFT", -128, 0); r.sub:SetPoint("RIGHT", r.star, "LEFT", -128, 0)
     r.sub._ofaNoAnchor = true
+    -- who can make it: the symbols of the Professions tab under the Value (6.24.0-beta13, user 31.12.2026: "(your guild)" was cut off)
+    r.marks = {}
+    for k, w in ipairs({ "me", "alt", "guild" }) do
+      r.marks[k] = UI.Mark(r, 14, UI.KNOW_MARKS[w], unpack(UI.KNOW_COLORS[w])); r.marks[k]:Hide()
+    end
     r:SetScript("OnEnter", function(self)
       local o = self.o
       if UI.TipAtMouse then UI.TipAtMouse(self) else GameTooltip:SetOwner(self, "ANCHOR_RIGHT") end
@@ -2155,6 +2171,7 @@ function UI.CreateGearPlanner(parent)
       local ce = FLT.ENCHANTS and FLT.ENCHANTS[o.e]
       if ce then GameTooltip:AddLine(ce[1], 0.4, 1, 0.4, true) end
       if self.where then GameTooltip:AddLine(self.where, 1, 0.82, 0, true) end
+      PW.enchKnowers(o)
       GameTooltip:Show()
     end)
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -2170,17 +2187,39 @@ function UI.CreateGearPlanner(parent)
     erows[i] = r
     return r
   end
-  -- where an enchant comes from: "Enchanting 300 (you know it)" or its quest / vendor
-  function PW.enchWhere(o)
-    if o.p then
-      local where = L[o.p] .. (o.req and (" " .. o.req) or "")
-      local known, guild, alt, _
-      if FLT.RecipeKnowState and o.s then known, guild, _, alt = FLT.RecipeKnowState(o.p, { s = o.s }) end
-      if known then where = where .. "  |cff40ff40" .. L["(you know it)"] .. "|r"
-      elseif alt then where = where .. "  |cff8fd0ff" .. L["(an alt knows it)"] .. "|r"
-      elseif guild then where = where .. "  |cffffd35a" .. L["(your guild)"] .. "|r" end
-      return where
+  -- the symbols of a row: you, your other characters, your guild - side by side under the Value, which moves up for them
+  function PW.enchMarks(r, o)
+    local known, guild, alt, _
+    if FLT.RecipeKnowState and o.p and o.s then known, guild, _, alt = FLT.RecipeKnowState(o.p, { s = o.s }) end
+    local n = 0
+    for k = 3, 1, -1 do -- (from the right)
+      local on = k == 1 and known or k == 2 and alt or k == 3 and guild
+      local m = r.marks[k]; m:ClearAllPoints(); m:SetShown(on and true or false)
+      if on then m:SetPoint("RIGHT", r.star, "LEFT", -70 - n * 17, -9); n = n + 1 end
     end
+    r.val:ClearAllPoints(); r.val:SetPoint("RIGHT", r.star, "LEFT", -70, n > 0 and 8 or 0)
+  end
+  -- the same with names in the row's tooltip (the online ones first and white)
+  function PW.enchKnowers(o)
+    if not (o.p and o.s) then return end
+    if FLT.RecipeKnowState and FLT.RecipeKnowState(o.p, { s = o.s }) then GameTooltip:AddLine(L["I know it"], FLT.TextC(unpack(UI.KNOW_COLORS.me))) end
+    local function names(label, list, col, guild)
+      if not (list and list[1]) then return end
+      local t = {}
+      for i = 1, math.min(#list, 8) do
+        local n = tostring(list[i][1]):gsub("%-.*$", "")
+        t[i] = guild and ((list[i][2] and "|cffffffff" or "|cff9d9d9d") .. n .. "|r") or n
+      end
+      if #list > 8 then t[#t + 1] = string.format(L["+%d more"], #list - 8) end
+      local r, g, b = FLT.TextC(unpack(col))
+      GameTooltip:AddLine(label .. ": " .. table.concat(t, ", "), r, g, b, true)
+    end
+    names(L["Your characters who know it"], FLT.GetAltRecipeKnowers and FLT.GetAltRecipeKnowers(o.p, o.s), UI.KNOW_COLORS.alt)
+    names(L["Guild members who know it"], FLT.GetGuildRecipeKnowers and FLT.GetGuildRecipeKnowers(o.p, o.s), UI.KNOW_COLORS.guild, true)
+  end
+  -- where an enchant comes from: "Enchanting 300" or its quest / vendor
+  function PW.enchWhere(o)
+    if o.p then return L[o.p] .. (o.req and (" " .. o.req) or "") end
     return o.src -- (no "not in Forever yet" note any more, 6.2.14-beta4)
   end
   -- The BiS List's enchant of a slot (6.11.0-beta3, user 06.12.2026: "im bis loot keine verzauberungen ... die sind aber auf wowtbc
@@ -2227,12 +2266,13 @@ function UI.CreateGearPlanner(parent)
     r.val:SetText(token == f.class and wornEnchant(slot) == o.e and ("|cffb0b0b0" .. L["worn"] .. "|r") or "")
     r.prof:SetShown(o.p ~= nil and o.s ~= nil)
     if r.prof:IsShown() then r.prof.tex:SetTexture(PROF_ICON[o.p] or "Interface\\Icons\\INV_Misc_QuestionMark") end
-    r.star:SetKey(enchantKey(o))
+    r.star:SetKey(enchantKey(o)); PW.enchMarks(r, o)
     return y - 44, n
   end
   local elist = {} -- reused
   local function refreshEnchants()
     for _, r in ipairs(rows) do r:Hide() end
+    for _, h in ipairs(heads) do h:Hide() end -- (the slot lines of "All slots" stayed, user 31.12.2026)
     for _, r in ipairs(erows) do r:Hide() end
     showRange(false)
     local slot = selected
@@ -2291,6 +2331,7 @@ function UI.CreateGearPlanner(parent)
       r.prof:SetShown(o.p ~= nil and o.s ~= nil)
       if r.prof:IsShown() then r.prof.tex:SetTexture(PROF_ICON[o.p] or "Interface\\Icons\\INV_Misc_QuestionMark") end
       if o.worn then r.star:Hide() else r.star:SetKey(enchantKey(o)) end
+      PW.enchMarks(r, o)
     end
     child:SetHeight(math.max(1, -y))
     if #elist == 0 then
@@ -2565,6 +2606,11 @@ function UI.CreateGearPlanner(parent)
     if PW.all then refreshEnchants(); return end
     for _, r in ipairs(erows) do r:Hide() end
     paintRange()
+    -- (the title ends at "Level": the chosen sources ran into it, on Discord geodus' screenshot)
+    if lvLabel:IsShown() and not bis then
+      local a, b = title:GetLeft(), lvLabel:GetLeft()
+      title:SetWidth(a and b and b - a > 40 and b - a - 6 or 104)
+    end
     local bisSpec = bis and showBis(true)
     local w = sf:GetWidth(); if w and w > 0 then child:SetWidth(w) end
     wipe(list)

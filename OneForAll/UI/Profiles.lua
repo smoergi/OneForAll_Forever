@@ -378,6 +378,8 @@ local function popup(title, info, opts)
   elseif opts.box then f.box:SetFocus(); if opts.readOnly then f.box:HighlightText() end end
 end
 
+UI.AskText = popup -- (also: names of the talent presets, TalentPlanner.lua)
+
 local function changed() if P.onChange then P.onChange() end end
 local function nameOK(name)
   name = clean(name)

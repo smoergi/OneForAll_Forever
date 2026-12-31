@@ -345,6 +345,14 @@ end
 -- the AH price minus the 5 % auction house cut. onlyKnown: recipes this character knows (and intermediates it can make).
 -- Returns a list sorted by profit: { r, cost, sale, profit, margin, guess } (guess: a material price is only estimated).
 SU.AH_CUT = 0.05
+-- only vendors of the other faction have the recipe item, and nothing else gives it (6.24.0-beta9, Discord dmagnificentkey 30.12.2026)
+local function otherSide(r, fac)
+  local v = r.src and r.src.v
+  if not (v and v[1] and fac) or (r.ri and SU.AHPrice(r.ri)) then return false end -- (its pattern is in the auction house)
+  for k in pairs(r.src) do if k ~= "v" then return false end end
+  for _, e in ipairs(v) do if not e.fac or e.fac == fac or e.fac == "AH" then return false end end
+  return true
+end
 function SU.Profit(prof, onlyKnown)
   local list = FLT.PROFESSION_RECIPES and FLT.PROFESSION_RECIPES[prof]
   if not list then return {} end
@@ -352,7 +360,8 @@ function SU.Profit(prof, onlyKnown)
   local fac = myFaction()
   local avail = {}
   for _, r in ipairs(list) do
-    if not (r.side and fac and r.side ~= fac) and (not onlyKnown or r.start or (p.known and p.known[r.s])) then avail[r] = true end
+    local known = r.start or (p.known and p.known[r.s])
+    if not (r.side and fac and r.side ~= fac) and (known or not (onlyKnown or otherSide(r, fac))) then avail[r] = true end
   end
   local craft, unit, byItem = makeCoster(prof, list, avail, {})
   SU.profitCtx = { unit = unit, byItem = byItem }
@@ -549,8 +558,20 @@ function SU.Plan(prof, opts)
   ctx.totalV0 = kept and keptV or nil
   if kept then local pl = SU.Build(prof, kept, ctx); pl.kept = true; return pl end
   -- owned materials: pass 1 prices everything; later passes make the owned share of what the last plan needs free
+  -- 6.24.0-beta4 (Discord alanore. 29.12.2026: 6g 28s picked, 2g 96s was there): the owned share is worked out for the LAST route's need -
+  -- bars that covered a small step stay "free" for a route that wants ten times as many. So every pass's route is worked out in full
+  -- (SU.Build charges what is missing) and the cheapest one is taken
   local cover = {}
-  local plan
+  local plan, built, cheapest
+  local function try(segs)
+    local pl = SU.Build(prof, segs, ctx)
+    if not built or pl.cost < built.cost then built, cheapest = pl, segs end
+  end
+  -- "Recalculate": the route so far is one of them, at today's prices and stock - what was bought for it is not thrown away for a dearer one
+  if opts.fresh then
+    local old = keptRoute(prof, { ah = opts.ah, vendor = opts.vendor }, from, to, avail, list, minAt)
+    if old then try(old) end
+  end
   for pass = 1, 3 do
     local craftCost = makeCoster(prof, list, avail, cover)
     local cc = {}
@@ -599,6 +620,7 @@ function SU.Plan(prof, opts)
       if last and last.r == g.r and last.b == g.a then last.b = g.b else merged[#merged + 1] = g end
     end
     plan = merged
+    try(merged)
     -- demand per material of this plan -> cover for the next pass
     if pass < 3 then
       local demand = {}
@@ -619,8 +641,8 @@ function SU.Plan(prof, opts)
       cover = newCover
     end
   end
-  keepRoute(prof, opts, to, plan)
-  return SU.Build(prof, plan, ctx)
+  keepRoute(prof, opts, to, cheapest)
+  return built
 end
 
 -- crafts, buffer, materials and costs of the chosen segments
